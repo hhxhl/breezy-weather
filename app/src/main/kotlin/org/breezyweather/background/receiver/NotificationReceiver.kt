@@ -22,9 +22,14 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import android.util.Log
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import org.breezyweather.background.weather.WeatherUpdateJob
 import org.breezyweather.common.extensions.cancelNotification
 import org.breezyweather.common.extensions.notificationManager
+import org.breezyweather.remoteviews.Widgets
 import org.breezyweather.BuildConfig.APPLICATION_ID as ID
 
 /*
@@ -44,6 +49,7 @@ class NotificationReceiver : BroadcastReceiver() {
         when (intent.action) {
             // Cancel weather update and dismiss notification
             ACTION_CANCEL_WEATHER_UPDATE -> cancelWeatherUpdate(context)
+            ACTION_REFRESH_SPLIT_FORECAST -> refreshSplitForecast(context)
         }
     }
 
@@ -65,10 +71,43 @@ class NotificationReceiver : BroadcastReceiver() {
         WeatherUpdateJob.stop(context)
     }
 
+    /**
+     * WorkManager's existing running-work check blocks, so keep it off the
+     * receiver's main thread. The worker refreshes the primary location and
+     * any other locations needed by the existing background update policy.
+     */
+    private fun refreshSplitForecast(context: Context) {
+        val pendingResult = goAsync()
+        val appContext = context.applicationContext
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                WeatherUpdateJob.startNow(appContext)
+            } catch (e: Exception) {
+                Log.w(NAME, "Could not enqueue split widget refresh", e)
+            } finally {
+                pendingResult.finish()
+            }
+        }
+    }
+
     companion object {
         private const val NAME = "NotificationReceiver"
 
         private const val ACTION_CANCEL_WEATHER_UPDATE = "$ID.$NAME.CANCEL_WEATHER_UPDATE"
+        private const val ACTION_REFRESH_SPLIT_FORECAST = "$ID.$NAME.REFRESH_SPLIT_FORECAST"
+
+        /** Explicit, immutable broadcast to this non-exported receiver. */
+        internal fun refreshSplitForecastPendingBroadcast(context: Context): PendingIntent {
+            val intent = Intent(context, NotificationReceiver::class.java).apply {
+                action = ACTION_REFRESH_SPLIT_FORECAST
+            }
+            return PendingIntent.getBroadcast(
+                context,
+                Widgets.SPLIT_FORECAST_PENDING_INTENT_CODE_REFRESH,
+                intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+        }
 
         /**
          * Returns [PendingIntent] that starts a service which stops the weather update

@@ -30,6 +30,7 @@ import android.widget.RemoteViews
 import androidx.core.content.ContextCompat
 import breezyweather.domain.location.model.Location
 import org.breezyweather.R
+import org.breezyweather.background.receiver.NotificationReceiver
 import org.breezyweather.background.receiver.widget.WidgetSplitForecastProvider
 import org.breezyweather.common.extensions.formatMeasure
 import org.breezyweather.common.extensions.getFormattedMediumDayAndMonth
@@ -136,17 +137,26 @@ object SplitForecastWidgetIMP : AbstractRemoteViewsPresenter() {
                     SettingsManager.getInstance(context).getTemperatureUnit(context), pollenIndexSource
                 )
             )
-            if (subtitleData == "lunar") {
-                views.setOnClickPendingIntent(
-                    R.id.widget_split_forecast_subtitle,
-                    AbstractRemoteViewsPresenter.getCalendarPendingIntent(
-                        context, Widgets.SPLIT_FORECAST_PENDING_INTENT_CODE_CALENDAR
-                    )
-                )
-            }
         }
         views.setViewVisibility(
             R.id.widget_split_forecast_subtitle, if (hideSubtitle) View.GONE else View.VISIBLE
+        )
+
+        // Bind clicks even before the first weather download. Clear the old root
+        // and subtitle listeners in case the launcher reapplies an existing widget.
+        views.setOnClickPendingIntent(android.R.id.background, null)
+        views.setOnClickPendingIntent(R.id.widget_split_forecast_subtitle, null)
+        views.setOnClickPendingIntent(
+            R.id.widget_split_forecast_refresh_area,
+            NotificationReceiver.refreshSplitForecastPendingBroadcast(context)
+        )
+        views.setOnClickPendingIntent(
+            R.id.widget_split_forecast_calendar_area,
+            getCalendarPendingIntent(context, Widgets.SPLIT_FORECAST_PENDING_INTENT_CODE_CALENDAR)
+        )
+        views.setOnClickPendingIntent(
+            R.id.widget_split_forecast_weather_area,
+            getWeatherPendingIntent(context, location, Widgets.SPLIT_FORECAST_PENDING_INTENT_CODE_WEATHER)
         )
         return views
     }
@@ -418,12 +428,6 @@ object SplitForecastWidgetIMP : AbstractRemoteViewsPresenter() {
             )
         }
 
-        views.setOnClickPendingIntent(
-            android.R.id.background,
-            AbstractRemoteViewsPresenter.getWeatherPendingIntent(
-                context, location, Widgets.SPLIT_FORECAST_PENDING_INTENT_CODE_WEATHER
-            )
-        )
         return views
     }
 }
