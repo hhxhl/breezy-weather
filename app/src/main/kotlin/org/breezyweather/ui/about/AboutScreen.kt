@@ -357,6 +357,15 @@ internal fun AboutScreen(
                 }
             }
 
+            item {
+                Text(
+                    text = stringResource(R.string.lunisolar_data_attribution),
+                    modifier = Modifier.padding(dimensionResource(R.dimen.normal_margin)),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
             bottomInsetItem(
                 extraHeight = getCardListItemMarginDp(context).dp
             )

@@ -30,6 +30,7 @@ import breezyweather.domain.location.model.Location
 import breezyweather.domain.weather.reference.Month
 import org.breezyweather.BreezyWeather
 import org.breezyweather.common.options.appearance.CalendarHelper
+import org.breezyweather.common.options.appearance.ChineseLunarFormatter
 import org.breezyweather.common.utils.helpers.LogHelper
 import org.chickenhook.restrictionbypass.RestrictionBypass
 import java.lang.reflect.Method
@@ -214,7 +215,7 @@ fun Date.getFormattedMediumDayAndMonthInAdditionalCalendar(
                     setUnicodeLocaleKeyword(it.key, it.value)
                 }
             }.build()
-            SimpleDateFormat(
+            val formatter = SimpleDateFormat(
                 if (!alternateCalendar.specificPattern.isNullOrEmpty()) {
                     alternateCalendar.specificPattern
                 } else {
@@ -223,7 +224,17 @@ fun Date.getFormattedMediumDayAndMonthInAdditionalCalendar(
                 uLocale
             ).apply {
                 timeZone = location?.timeZone?.let { TimeZone.getTimeZone(it.id) } ?: TimeZone.getDefault()
-            }.format(this)
+            }
+            if (calendarId == "chinese") {
+                ChineseLunarFormatter.format(
+                    this,
+                    location?.timeZone ?: java.util.TimeZone.getDefault(),
+                    locale,
+                    formatter
+                )
+            } else {
+                formatter.format(this)
+            }
         } else {
             null
         }
