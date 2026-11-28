@@ -95,18 +95,12 @@ class WeatherUpdateJob @AssistedInject constructor(
     private var locationsToUpdate: List<Location> = mutableListOf()
 
     override suspend fun doWork(): Result {
-        if (tags.contains(WORK_NAME_BOUNDARY)) {
-            if (SettingsManager.getInstance(context).updateInterval.interval == null ||
-                context.workManager.isRunning(WORK_NAME_MANUAL) ||
-                context.workManager.isRunning(WORK_NAME_AUTO)
-            ) {
-                return Result.success()
-            }
-        } else if (tags.contains(WORK_NAME_AUTO)) {
-            // Do not overlap a manual or a day/night boundary refresh.
-            if (context.workManager.isRunning(WORK_NAME_MANUAL) ||
-                context.workManager.isRunning(WORK_NAME_BOUNDARY)
-            ) {
+        // Discard any queued boundary worker left behind by the previous version.
+        if (tags.contains(WORK_NAME_BOUNDARY)) return Result.success()
+
+        if (tags.contains(WORK_NAME_AUTO)) {
+            // Find a running manual worker. If exists, try again later.
+            if (context.workManager.isRunning(WORK_NAME_MANUAL)) {
                 return Result.retry()
             }
         }
@@ -514,6 +508,8 @@ class WeatherUpdateJob @AssistedInject constructor(
         fun ensureTask(context: Context) {
             val interval = SettingsManager.getInstance(context).updateInterval.interval
             val wm = context.workManager
+            // Remove obsolete network work from the previous boundary implementation.
+            wm.cancelUniqueWork(WORK_NAME_BOUNDARY)
             val active = wm.getWorkInfosForUniqueWork(WORK_NAME_AUTO).get().filterNot { it.state.isFinished }
             if (interval == null || interval <= 15.minutes) {
                 if (active.isNotEmpty()) wm.cancelUniqueWork(WORK_NAME_AUTO)
@@ -559,24 +555,6 @@ class WeatherUpdateJob @AssistedInject constructor(
             wm.enqueueUniqueWork(WORK_NAME_MANUAL, ExistingWorkPolicy.KEEP, request)
 
             return true
-        }
-
-        /** A boundary is automatic work: respect the same network and battery constraints. */
-        fun startBoundary(context: Context) {
-            val settings = SettingsManager.getInstance(context)
-            if (settings.updateInterval.interval == null || context.workManager.isRunning(TAG)) return
-            val request = OneTimeWorkRequestBuilder<WeatherUpdateJob>()
-                .addTag(TAG)
-                .addTag(WORK_NAME_BOUNDARY)
-                .setConstraints(
-                    Constraints(
-                        requiredNetworkType = NetworkType.CONNECTED,
-                        requiresBatteryNotLow = settings.ignoreUpdatesWhenBatteryLow
-                    )
-                )
-                .setBackoffCriteria(BackoffPolicy.LINEAR, BACKOFF_DELAY_MINUTES, TimeUnit.MINUTES)
-                .build()
-            context.workManager.enqueueUniqueWork(WORK_NAME_BOUNDARY, ExistingWorkPolicy.KEEP, request)
         }
 
         fun stop(context: Context) {

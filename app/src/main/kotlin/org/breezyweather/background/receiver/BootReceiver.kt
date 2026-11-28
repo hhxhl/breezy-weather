@@ -28,10 +28,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import org.breezyweather.background.weather.RefreshBoundaries
 import org.breezyweather.background.weather.WeatherUpdateJob
-import org.breezyweather.domain.settings.SettingsManager
 import org.breezyweather.sources.RefreshHelper
 import javax.inject.Inject
-import kotlin.time.Duration.Companion.minutes
 
 /** Restores schedules and refreshes cached views at local day/night boundaries. */
 @AndroidEntryPoint
@@ -53,7 +51,10 @@ class BootReceiver : BroadcastReceiver() {
         val appContext = context.applicationContext
         CoroutineScope(Dispatchers.IO).launch {
             try {
-                WeatherUpdateJob.ensureTask(appContext)
+                // Boundary alarms only redraw cached views. Do not enqueue any network work.
+                if (action != ACTION_REFRESH_BOUNDARY) {
+                    WeatherUpdateJob.ensureTask(appContext)
+                }
                 val first = locationRepository.getFirstLocation(withParameters = false)?.let {
                     it.copy(weather = weatherRepository.getWeatherByLocationId(it.formattedId))
                 }
@@ -63,14 +64,6 @@ class BootReceiver : BroadcastReceiver() {
                     refreshHelper.updateWidgetIfNecessary(appContext)
                     refreshHelper.updateNotificationIfNecessary(appContext)
                     refreshHelper.updateWallpaperIfNecessary(listOfNotNull(first))
-                }
-                if (action == ACTION_REFRESH_BOUNDARY &&
-                    first != null &&
-                    SettingsManager.getInstance(appContext).updateInterval.interval != null &&
-                    first.weather?.isValid(5.minutes) != true
-                ) {
-                    // Reuse the existing worker and cache rules. No duplicate running job.
-                    WeatherUpdateJob.startBoundary(appContext)
                 }
             } catch (e: Exception) {
                 Log.w("RefreshBoundaries", "Could not restore or refresh background views", e)
