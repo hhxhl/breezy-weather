@@ -68,6 +68,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import org.breezyweather.BreezyWeather
 import org.breezyweather.BuildConfig
+import org.breezyweather.background.receiver.BootReceiver
 import org.breezyweather.Migrations
 import org.breezyweather.R
 import org.breezyweather.common.activities.BreezyActivity
@@ -281,6 +282,7 @@ class MainActivity : BreezyActivity(), HomeFragment.Callback, ManagementFragment
 
     override fun onStart() {
         super.onStart()
+        BootReceiver.requestScheduleCheck(this)
 
         if (BreezyWeather.instance.isImpersonatingBreezyWeather) {
             viewModel.emptyLocationListFake()

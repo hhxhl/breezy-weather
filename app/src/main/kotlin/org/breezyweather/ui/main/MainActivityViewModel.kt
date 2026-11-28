@@ -35,6 +35,7 @@ import kotlinx.coroutines.runBlocking
 import org.breezyweather.BuildConfig
 import org.breezyweather.R
 import org.breezyweather.background.updater.AppUpdateChecker
+import org.breezyweather.background.weather.WeatherUpdateJob
 import org.breezyweather.common.activities.BreezyViewModel
 import org.breezyweather.common.activities.livedata.BusLiveData
 import org.breezyweather.common.extensions.hasPermission
@@ -705,6 +706,7 @@ class MainActivityViewModel @Inject constructor(
         callback: WeatherRequestCallback,
     ) {
         try {
+            runCatching { WeatherUpdateJob.ensureTask(context) }.onFailure { it.printStackTrace() }
             val locationPositionErrors = if (location.isCurrentPosition) {
                 refreshHelper.updateCurrentCoordinates(context, false)
             } else {

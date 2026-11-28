@@ -26,12 +26,10 @@ import android.os.Process
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.hilt.work.HiltWorkerFactory
 import androidx.work.Configuration
-import androidx.work.WorkInfo
-import androidx.work.WorkQuery
 import dagger.hilt.android.HiltAndroidApp
+import org.breezyweather.background.receiver.BootReceiver
 import org.breezyweather.common.activities.BreezyActivity
 import org.breezyweather.common.extensions.uiModeManager
-import org.breezyweather.common.extensions.workManager
 import org.breezyweather.common.utils.AndroidSignatureFinder
 import org.breezyweather.common.utils.helpers.LogHelper
 import org.breezyweather.domain.settings.SettingsManager
@@ -90,13 +88,8 @@ class BreezyWeather : Application(), Configuration.Provider {
             // if the app wants to be displayed in dark mode before it launches so that the splash
             // screen can be displayed accordingly.
             setDayNightMode()
+            BootReceiver.requestScheduleCheck(this)
         }
-
-        /*
-         * We don’t use the return value, but querying the work manager might help bringing back
-         * scheduled workers after the app has been killed/shutdown on some devices
-         */
-        this.workManager.getWorkInfosLiveData(WorkQuery.fromStates(WorkInfo.State.ENQUEUED))
     }
 
     fun addActivity(a: BreezyActivity) {

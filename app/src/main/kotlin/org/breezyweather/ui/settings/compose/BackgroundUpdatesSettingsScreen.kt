@@ -47,6 +47,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.core.net.toUri
 import kotlinx.coroutines.delay
 import org.breezyweather.R
+import org.breezyweather.background.receiver.BootReceiver
 import org.breezyweather.background.weather.WeatherUpdateJob
 import org.breezyweather.common.extensions.currentLocale
 import org.breezyweather.common.extensions.formatTime
@@ -133,6 +134,7 @@ fun BackgroundSettingsScreen(
                                 .getInstance(context)
                                 .updateInterval = UpdateInterval.getInstance(it)
                             WeatherUpdateJob.setupTask(context)
+                            BootReceiver.requestScheduleCheck(context)
                         }
                     }
                 )
@@ -181,6 +183,7 @@ fun BackgroundSettingsScreen(
                                         .getInstance(context)
                                         .updateInterval = UpdateInterval.INTERVAL_NEVER
                                     WeatherUpdateJob.setupTask(context)
+                                    BootReceiver.requestScheduleCheck(context)
                                 },
                                 enabled = timeLeft == 0
                             ) {
@@ -226,6 +229,7 @@ fun BackgroundSettingsScreen(
                     onValueChanged = {
                         SettingsManager.getInstance(context).ignoreUpdatesWhenBatteryLow = it
                         WeatherUpdateJob.setupTask(context)
+                        BootReceiver.requestScheduleCheck(context)
                     }
                 )
             }

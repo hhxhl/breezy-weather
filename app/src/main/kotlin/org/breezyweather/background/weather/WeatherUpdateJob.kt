@@ -19,6 +19,7 @@ package org.breezyweather.background.weather
 import android.content.Context
 import android.content.pm.ServiceInfo
 import android.os.Build
+import android.util.Log
 import androidx.hilt.work.HiltWorker
 import androidx.work.BackoffPolicy
 import androidx.work.Constraints
@@ -94,9 +95,18 @@ class WeatherUpdateJob @AssistedInject constructor(
     private var locationsToUpdate: List<Location> = mutableListOf()
 
     override suspend fun doWork(): Result {
-        if (tags.contains(WORK_NAME_AUTO)) {
-            // Find a running manual worker. If exists, try again later
-            if (context.workManager.isRunning(WORK_NAME_MANUAL)) {
+        if (tags.contains(WORK_NAME_BOUNDARY)) {
+            if (SettingsManager.getInstance(context).updateInterval.interval == null ||
+                context.workManager.isRunning(WORK_NAME_MANUAL) ||
+                context.workManager.isRunning(WORK_NAME_AUTO)
+            ) {
+                return Result.success()
+            }
+        } else if (tags.contains(WORK_NAME_AUTO)) {
+            // Do not overlap a manual or a day/night boundary refresh.
+            if (context.workManager.isRunning(WORK_NAME_MANUAL) ||
+                context.workManager.isRunning(WORK_NAME_BOUNDARY)
+            ) {
                 return Result.retry()
             }
         }
@@ -450,6 +460,7 @@ class WeatherUpdateJob @AssistedInject constructor(
         private const val TAG = "WeatherUpdate"
         private const val WORK_NAME_AUTO = "WeatherUpdate-auto"
         private const val WORK_NAME_MANUAL = "WeatherUpdate-manual"
+        private const val WORK_NAME_BOUNDARY = "WeatherUpdate-boundary"
 
         /**
          * Key for location to update.
@@ -465,6 +476,7 @@ class WeatherUpdateJob @AssistedInject constructor(
 
         fun setupTask(
             context: Context,
+            policy: ExistingPeriodicWorkPolicy = ExistingPeriodicWorkPolicy.UPDATE,
         ) {
             val settings = SettingsManager.getInstance(context)
             val pollingRate = settings.updateInterval.interval
@@ -488,11 +500,40 @@ class WeatherUpdateJob @AssistedInject constructor(
 
                 context.workManager.enqueueUniquePeriodicWork(
                     WORK_NAME_AUTO,
-                    ExistingPeriodicWorkPolicy.UPDATE,
+                    policy,
                     request
                 )
             } else {
                 context.workManager.cancelUniqueWork(WORK_NAME_AUTO)
+                context.workManager.cancelUniqueWork(WORK_NAME_BOUNDARY)
+            }
+        }
+
+        /** Call off the main thread. Repair a missing or implausibly future periodic schedule. */
+        @Synchronized
+        fun ensureTask(context: Context) {
+            val interval = SettingsManager.getInstance(context).updateInterval.interval
+            val wm = context.workManager
+            val active = wm.getWorkInfosForUniqueWork(WORK_NAME_AUTO).get().filterNot { it.state.isFinished }
+            if (interval == null || interval <= 15.minutes) {
+                if (active.isNotEmpty()) wm.cancelUniqueWork(WORK_NAME_AUTO)
+                return
+            }
+            // Do not interrupt work that is already running.
+            if (active.any { it.state == WorkInfo.State.RUNNING }) return
+            val now = System.currentTimeMillis()
+            if (active.isEmpty()) {
+                setupTask(context, ExistingPeriodicWorkPolicy.KEEP)
+            } else if (active.none {
+                    val backoff = (it.runAttemptCount.toLong() * BACKOFF_DELAY_MINUTES)
+                        .coerceAtMost(300).minutes.inWholeMilliseconds
+                    val latestReasonableTime = now + maxOf(interval.inWholeMilliseconds, backoff) +
+                        BACKOFF_DELAY_MINUTES.minutes.inWholeMilliseconds
+                    it.state == WorkInfo.State.ENQUEUED && it.nextScheduleTimeMillis <= latestReasonableTime
+                }
+            ) {
+                Log.w(TAG, "Repairing invalid weather update schedule")
+                setupTask(context, ExistingPeriodicWorkPolicy.CANCEL_AND_REENQUEUE)
             }
         }
 
@@ -500,6 +541,7 @@ class WeatherUpdateJob @AssistedInject constructor(
             context: Context,
             location: Location? = null,
         ): Boolean {
+            runCatching { ensureTask(context) }.onFailure { Log.w(TAG, "Schedule check failed", it) }
             val wm = context.workManager
             if (wm.isRunning(TAG)) {
                 // Already running either as a scheduled or manual job
@@ -517,6 +559,24 @@ class WeatherUpdateJob @AssistedInject constructor(
             wm.enqueueUniqueWork(WORK_NAME_MANUAL, ExistingWorkPolicy.KEEP, request)
 
             return true
+        }
+
+        /** A boundary is automatic work: respect the same network and battery constraints. */
+        fun startBoundary(context: Context) {
+            val settings = SettingsManager.getInstance(context)
+            if (settings.updateInterval.interval == null || context.workManager.isRunning(TAG)) return
+            val request = OneTimeWorkRequestBuilder<WeatherUpdateJob>()
+                .addTag(TAG)
+                .addTag(WORK_NAME_BOUNDARY)
+                .setConstraints(
+                    Constraints(
+                        requiredNetworkType = NetworkType.CONNECTED,
+                        requiresBatteryNotLow = settings.ignoreUpdatesWhenBatteryLow
+                    )
+                )
+                .setBackoffCriteria(BackoffPolicy.LINEAR, BACKOFF_DELAY_MINUTES, TimeUnit.MINUTES)
+                .build()
+            context.workManager.enqueueUniqueWork(WORK_NAME_BOUNDARY, ExistingWorkPolicy.KEEP, request)
         }
 
         fun stop(context: Context) {

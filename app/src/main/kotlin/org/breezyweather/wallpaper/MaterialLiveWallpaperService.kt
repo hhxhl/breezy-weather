@@ -41,10 +41,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
+import org.breezyweather.background.weather.RefreshBoundaries
 import org.breezyweather.common.extensions.isDarkMode
 import org.breezyweather.common.extensions.powerManager
 import org.breezyweather.domain.location.model.isDaylight
@@ -134,6 +136,7 @@ class MaterialLiveWallpaperService : WallpaperService() {
             override fun onLowMemory() = Unit
         }
         private val mainScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        private var boundaryJob: Job? = null
 
         override fun onCreate(surfaceHolder: SurfaceHolder) {
             super.onCreate(surfaceHolder)
@@ -189,6 +192,8 @@ class MaterialLiveWallpaperService : WallpaperService() {
                 updateScene()
             } else {
                 unregisterPowerListeners()
+                boundaryJob?.cancel()
+                boundaryJob = null
             }
             renderer.setVisible(visible)
         }
@@ -223,6 +228,19 @@ class MaterialLiveWallpaperService : WallpaperService() {
             val location = if (configManager.isUsingFirstLocation) {
                 loadFirstLocationIfNecessary()
                 firstLocation.value?.location
+            } else {
+                null
+            }
+            boundaryJob?.cancel()
+            boundaryJob = if (
+                visible && configManager.dayNightType != "day" &&
+                configManager.dayNightType != "night" && location != null
+            ) {
+                mainScope.launch {
+                    val now = System.currentTimeMillis()
+                    delay((RefreshBoundaries.nextTime(location, now) - now).coerceAtLeast(1))
+                    updateScene()
+                }
             } else {
                 null
             }
@@ -306,7 +324,7 @@ class MaterialLiveWallpaperService : WallpaperService() {
         var isRunning = false
             private set
 
-        private data class FirstLocation(val location: Location?)
+        private data class FirstLocation(val location: Location?, val revision: Long = System.nanoTime())
 
         // The first location, with its current weather and its daily forecast for day/night, kept in memory so that
         // the database doesn't need to be queried every time the wallpaper becomes visible (every time the user goes

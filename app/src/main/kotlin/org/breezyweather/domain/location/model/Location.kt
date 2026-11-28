@@ -23,6 +23,7 @@ import breezyweather.domain.source.SourceFeature
 import com.google.maps.android.SphericalUtil
 import com.google.maps.android.model.LatLng
 import org.breezyweather.R
+import org.breezyweather.background.weather.RefreshBoundaries
 import org.breezyweather.domain.weather.model.getRiseProgress
 import org.breezyweather.sources.SourceManager
 
@@ -44,11 +45,15 @@ fun Location.getPlace(context: Context, showCurrentPositionInPriority: Boolean =
 
 val Location.isDaylight: Boolean
     get() {
-        val sunRiseProgress = getRiseProgress(
-            astro = this.weather?.today?.sun,
-            location = this
-        )
-        return 0 < sunRiseProgress && sunRiseProgress < 1
+        val now = System.currentTimeMillis()
+        val sun = RefreshBoundaries.todaySun(this, now)
+        val rise = sun?.riseDate?.time
+        val set = sun?.setDate?.time
+        if (rise != null && set != null && set > rise) {
+            return now >= rise && now < set
+        }
+        val sunRiseProgress = getRiseProgress(astro = sun, location = this)
+        return 0 <= sunRiseProgress && sunRiseProgress < 1
     }
 
 fun Location.applyDefaultPreset(sourceManager: SourceManager): Location {

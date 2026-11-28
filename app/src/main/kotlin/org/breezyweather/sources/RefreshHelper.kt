@@ -46,6 +46,7 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import org.breezyweather.BreezyWeather
 import org.breezyweather.BuildConfig
+import org.breezyweather.background.weather.RefreshBoundaries
 import org.breezyweather.common.exceptions.ApiKeyMissingException
 import org.breezyweather.common.exceptions.LocationException
 import org.breezyweather.common.exceptions.NoNetworkException
@@ -1052,6 +1053,8 @@ class RefreshHelper @Inject constructor(
     }
 
     fun updateWidgetIfNecessary(context: Context, locationList: List<Location>) {
+        RefreshBoundaries.schedule(context, locationList.firstOrNull())
+        if (locationList.isEmpty()) return
         if (DayWidgetIMP.isInUse(context)) {
             DayWidgetIMP.updateWidgetView(
                 context,

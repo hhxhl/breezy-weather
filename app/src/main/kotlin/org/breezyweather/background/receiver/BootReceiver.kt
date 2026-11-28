@@ -19,48 +19,73 @@ package org.breezyweather.background.receiver
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import androidx.work.WorkInfo
-import androidx.work.WorkQuery
+import android.util.Log
+import breezyweather.data.location.LocationRepository
+import breezyweather.data.weather.WeatherRepository
 import dagger.hilt.android.AndroidEntryPoint
-import kotlinx.coroutines.DelicateCoroutinesApi
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.GlobalScope
 import kotlinx.coroutines.launch
-import org.breezyweather.common.extensions.workManager
-import org.breezyweather.remoteviews.presenters.notification.WidgetNotificationIMP
+import org.breezyweather.background.weather.RefreshBoundaries
+import org.breezyweather.background.weather.WeatherUpdateJob
+import org.breezyweather.domain.settings.SettingsManager
 import org.breezyweather.sources.RefreshHelper
 import javax.inject.Inject
+import kotlin.time.Duration.Companion.minutes
 
-/**
- * Receiver to force app to autostart on boot
- * Does nothing, it’s just that some OEM do not respect Android policy to keep scheduled workers
- * regardless of if the app is started or not
- */
+/** Restores schedules and refreshes cached views at local day/night boundaries. */
 @AndroidEntryPoint
 class BootReceiver : BroadcastReceiver() {
 
-    @Inject
-    lateinit var refreshHelper: RefreshHelper
+    @Inject lateinit var refreshHelper: RefreshHelper
+    @Inject lateinit var locationRepository: LocationRepository
+    @Inject lateinit var weatherRepository: WeatherRepository
 
-    @OptIn(DelicateCoroutinesApi::class)
     override fun onReceive(context: Context, intent: Intent) {
         val action = intent.action
-        if (action.isNullOrEmpty()) return
-        when (action) {
-            Intent.ACTION_BOOT_COMPLETED -> {
-                /*
-                 * We don’t use the return value, but querying the work manager might help bringing back
-                 * scheduled workers after the app has been killed/shutdown on some devices
-                 */
-                context.workManager.getWorkInfosFlow(WorkQuery.fromStates(WorkInfo.State.ENQUEUED))
-
-                // Bring back notification-widget if necessary
-                if (WidgetNotificationIMP.isEnabled(context)) {
-                    GlobalScope.launch(Dispatchers.IO) {
-                        refreshHelper.updateNotificationIfNecessary(context)
-                    }
+        if (action != Intent.ACTION_BOOT_COMPLETED &&
+            action != Intent.ACTION_TIME_CHANGED &&
+            action != Intent.ACTION_TIMEZONE_CHANGED &&
+            action != ACTION_CHECK_SCHEDULE &&
+            action != ACTION_REFRESH_BOUNDARY
+        ) return
+        val pendingResult = goAsync()
+        val appContext = context.applicationContext
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                WeatherUpdateJob.ensureTask(appContext)
+                val first = locationRepository.getFirstLocation(withParameters = false)?.let {
+                    it.copy(weather = weatherRepository.getWeatherByLocationId(it.formattedId))
                 }
+                // Schedule before doing any optional work, so a failed redraw cannot lose the next alarm.
+                RefreshBoundaries.schedule(appContext, first)
+                if (action != ACTION_CHECK_SCHEDULE) {
+                    refreshHelper.updateWidgetIfNecessary(appContext)
+                    refreshHelper.updateNotificationIfNecessary(appContext)
+                    refreshHelper.updateWallpaperIfNecessary(listOfNotNull(first))
+                }
+                if (action == ACTION_REFRESH_BOUNDARY &&
+                    first != null &&
+                    SettingsManager.getInstance(appContext).updateInterval.interval != null &&
+                    first.weather?.isValid(5.minutes) != true
+                ) {
+                    // Reuse the existing worker and cache rules. No duplicate running job.
+                    WeatherUpdateJob.startBoundary(appContext)
+                }
+            } catch (e: Exception) {
+                Log.w("RefreshBoundaries", "Could not restore or refresh background views", e)
+            } finally {
+                pendingResult.finish()
             }
+        }
+    }
+
+    companion object {
+        private const val ACTION_CHECK_SCHEDULE = "org.breezyweather.action.CHECK_REFRESH_SCHEDULE"
+        internal const val ACTION_REFRESH_BOUNDARY = "org.breezyweather.action.REFRESH_BOUNDARY"
+
+        fun requestScheduleCheck(context: Context) {
+            context.sendBroadcast(Intent(context, BootReceiver::class.java).setAction(ACTION_CHECK_SCHEDULE))
         }
     }
 }
