@@ -20,13 +20,37 @@ import android.animation.Animator
 import android.animation.AnimatorSet
 import android.animation.ObjectAnimator
 import android.view.View
+import breezyweather.domain.location.model.Location
+import breezyweather.domain.weather.model.Precipitation
 import org.breezyweather.common.extensions.dpToPx
 import org.breezyweather.common.extensions.getFloatingOvershotEnterAnimators
+import org.breezyweather.common.extensions.toCalendarWithTimeZone
+import java.util.Calendar
+import java.util.Date
 import kotlin.math.max
 
 object MainModuleUtils {
 
     private const val BASE_ENTER_DURATION: Long = 500
+
+    data class PrecipitationCardData(
+        val precipitation: Precipitation?,
+        val isDay: Boolean,
+    )
+
+    fun getPrecipitationCardData(location: Location, now: Date = Date()): PrecipitationCardData {
+        val hour = now.toCalendarWithTimeZone(location.timeZone)[Calendar.HOUR_OF_DAY]
+        val precipitation = location.weather?.let { weather ->
+            when {
+                hour < 5 -> weather.todayIndex?.let { todayIndex ->
+                    weather.dailyForecast.getOrNull(todayIndex - 1)?.night?.precipitation
+                }
+                hour < 17 -> weather.today?.day?.precipitation
+                else -> weather.today?.night?.precipitation
+            }
+        }
+        return PrecipitationCardData(precipitation, hour in 5..16)
+    }
 
     fun getEnterAnimator(view: View, pendingCount: Int): Animator {
         val animators = view.getFloatingOvershotEnterAnimators(

@@ -24,14 +24,12 @@ import org.breezyweather.R
 import org.breezyweather.common.activities.BreezyActivity
 import org.breezyweather.common.extensions.areBlocksSquished
 import org.breezyweather.common.extensions.formatMeasure
-import org.breezyweather.common.extensions.toCalendarWithTimeZone
 import org.breezyweather.common.options.appearance.DetailScreen
 import org.breezyweather.common.utils.UnitUtils
 import org.breezyweather.common.utils.helpers.IntentHelper
+import org.breezyweather.ui.main.utils.MainModuleUtils
 import org.breezyweather.ui.theme.resource.providers.ResourceProvider
 import org.breezyweather.unit.formatting.UnitWidth
-import java.util.Calendar
-import java.util.Date
 
 class PrecipitationViewHolder(parent: ViewGroup) : AbstractMainCardViewHolder(
     LayoutInflater.from(parent.context).inflate(R.layout.container_main_precipitation, parent, false)
@@ -49,22 +47,9 @@ class PrecipitationViewHolder(parent: ViewGroup) : AbstractMainCardViewHolder(
         super.onBindView(activity, location, provider, listAnimationEnabled, itemAnimationEnabled)
 
         val talkBackBuilder = StringBuilder(context.getString(R.string.precipitation))
-        location.weather?.let { weather ->
-            val cal = Date().toCalendarWithTimeZone(location.timeZone)
-            val currentHour = cal[Calendar.HOUR_OF_DAY]
+        if (location.weather != null) {
+            val (precipitation, isDay) = MainModuleUtils.getPrecipitationCardData(location)
 
-            // Early morning
-            val precipitation = if (currentHour < 5) {
-                weather.dailyForecast.getOrElse(weather.todayIndex!!.minus(1)) { null }?.night?.precipitation
-            } else if (currentHour < 17) {
-                weather.today?.day?.precipitation
-            } else {
-                weather.today?.night?.precipitation
-            }
-
-            val isDay = currentHour in 5..16
-
-            var isSnow = false
             precipitationAmountView.text = if ((precipitation?.rain?.value ?: 0) > 0 &&
                 (precipitation?.snow?.value ?: 0) > 0
             ) {
@@ -74,7 +59,6 @@ class PrecipitationViewHolder(parent: ViewGroup) : AbstractMainCardViewHolder(
             } else if ((precipitation?.snow?.value ?: 0) > 0) {
                 context.getString(
                     if ((precipitation?.snow ?: 0.0) == (precipitation?.total ?: 0.0)) {
-                        isSnow = true
                         if (isDay) R.string.precipitation_snow_total_day else R.string.precipitation_snow_total_night
                     } else {
                         if (isDay) R.string.precipitation_total_day else R.string.precipitation_total_night

@@ -416,7 +416,7 @@
         android:layout_marginEnd="@dimen/normal_margin"
         android:layout_above="@id/widget_s_card_4x3_daily_container"
         android:alpha="0.05"
-        android:background="@android:color/black" />
+        android:background="@color/colorWidgetM3TextPrimary" />
 
     <LinearLayout
         android:id="@+id/widget_s_card_4x3_hourly_container"

@@ -61,13 +61,9 @@ class MaterialYouCurrentWidgetIMP : AbstractRemoteViewsPresenter() {
                     appWidgetManager,
                     widgetId
                 ) { widgetSize: WidgetSize ->
-                    val layoutId = // if (!isMini(context, widgetSize)) {
-                        R.layout.widget_material_you_current
-                    // } else R.layout.widget_material_you_current_mini
-                    val remoteViews = RemoteViews(context.packageName, layoutId)
+                    val remoteViews = RemoteViews(context.packageName, R.layout.widget_material_you_current)
 
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                        // if (!isMini(context, widgetSize)) {
                         val min = min(
                             min(widgetSize.widthPx.toDouble(), widgetSize.heightPx.toDouble()),
                             defaultDimension
@@ -82,7 +78,6 @@ class MaterialYouCurrentWidgetIMP : AbstractRemoteViewsPresenter() {
                             min,
                             TypedValue.COMPLEX_UNIT_PX
                         )
-                        // }
                     }
 
                     buildRemoteViews(context, remoteViews, location, widgetSize)
@@ -90,15 +85,6 @@ class MaterialYouCurrentWidgetIMP : AbstractRemoteViewsPresenter() {
 
                 AppWidgetManager.getInstance(context).updateAppWidget(widgetId, views)
             }
-        }
-
-        private fun isMini(context: Context, widgetSize: WidgetSize): Boolean {
-            return min(
-                widgetSize.widthPx.toDouble(),
-                widgetSize.heightPx.toDouble()
-            ) < context.resources.getDimensionPixelSize(
-                R.dimen.widget_material_you_minimum_size_for_square
-            )
         }
 
         private fun buildRemoteViews(

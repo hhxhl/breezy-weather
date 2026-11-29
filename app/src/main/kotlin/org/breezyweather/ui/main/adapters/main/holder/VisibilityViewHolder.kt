@@ -55,8 +55,10 @@ class VisibilityViewHolder(parent: ViewGroup) : AbstractMainCardViewHolder(
 
             talkBackBuilder.append(context.getString(R.string.colon_separator))
             talkBackBuilder.append(visibility.formatMeasure(context, unitWidth = UnitWidth.LONG))
-            talkBackBuilder.append(context.getString(org.breezyweather.unit.R.string.locale_separator))
-            talkBackBuilder.append(visibilityValueView.text)
+            visibilityDescriptionView.text?.takeIf { it.isNotBlank() }?.let { description ->
+                talkBackBuilder.append(context.getString(org.breezyweather.unit.R.string.locale_separator))
+                talkBackBuilder.append(description)
+            }
         }
 
         itemView.contentDescription = talkBackBuilder.toString()
