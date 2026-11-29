@@ -44,20 +44,17 @@ data class Weather(
 ) : Serializable {
 
     // These views depend on wall-clock time, not the age of this Weather instance.
-    val nextHourlyForecast: List<Hourly>
-        get() {
-            val now = System.currentTimeMillis()
-            return hourlyForecast.filter {
-                it.date.time >= now - 1.hours.inWholeMilliseconds &&
-                    it.date.time < now + 24.hours.inWholeMilliseconds
-            }
+    fun nextHourlyForecastAt(now: Long, full: Boolean = false): List<Hourly> =
+        hourlyForecast.filter {
+            it.date.time >= now - 1.hours.inWholeMilliseconds &&
+                (full || it.date.time < now + 24.hours.inWholeMilliseconds)
         }
 
+    val nextHourlyForecast: List<Hourly>
+        get() = nextHourlyForecastAt(System.currentTimeMillis())
+
     val fullNextHourlyForecast: List<Hourly>
-        get() {
-            val now = System.currentTimeMillis()
-            return hourlyForecast.filter { it.date.time >= now - 1.hours.inWholeMilliseconds }
-        }
+        get() = nextHourlyForecastAt(System.currentTimeMillis(), full = true)
 
     private fun dayStart(now: Long, zone: TimeZone): Calendar =
         Calendar.getInstance(zone).apply {
@@ -100,7 +97,12 @@ data class Weather(
         }
 
     val dailyForecastStartingToday: List<Daily>
-        get() = todayIndex?.let { dailyForecast.subList(it, dailyForecast.size) }.orEmpty()
+        get() {
+            val zone = timeZone
+            if (zone == null) return todayIndex?.let { dailyForecast.subList(it, dailyForecast.size) }.orEmpty()
+            val start = dayStart(System.currentTimeMillis(), zone).timeInMillis
+            return dailyForecast.filter { it.date.time >= start }
+        }
 
     fun isValid(pollingIntervalHours: Duration?): Boolean {
         val updateTime = base.refreshTime?.time ?: 0
@@ -109,14 +111,14 @@ data class Weather(
             (currentTime >= updateTime && currentTime - updateTime < pollingIntervalHours.inWholeMilliseconds)
     }
 
-    val currentAlertList: List<Alert>
-        get() {
-            val now = Date()
-            return alertList.filter {
-                (it.startDate == null || now >= it.startDate) &&
-                    (it.endDate == null || now < it.endDate)
-            }
+    fun currentAlertsAt(now: Long): List<Alert> =
+        alertList.filter {
+            (it.startDate == null || now >= it.startDate.time) &&
+                (it.endDate == null || now < it.endDate.time)
         }
+
+    val currentAlertList: List<Alert>
+        get() = currentAlertsAt(System.currentTimeMillis())
 
     val minutelyForecastBy5Minutes: List<Minutely>
         get() {

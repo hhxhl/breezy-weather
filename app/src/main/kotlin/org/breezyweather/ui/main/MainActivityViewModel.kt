@@ -150,7 +150,11 @@ class MainActivityViewModel @Inject constructor(
     }
 
     // update inner data.
-    private fun updateInnerData(location: Location, oldLocation: Location? = null) {
+    private fun updateInnerData(
+        location: Location,
+        oldLocation: Location? = null,
+        publishBackgroundViews: Boolean = true,
+    ) {
         val valid = validLocationList.value.toMutableList()
 
         for (i in valid.indices) {
@@ -161,7 +165,7 @@ class MainActivityViewModel @Inject constructor(
         }
 
         updateInnerData(valid)
-        postUpdate(validLocationList.value, arrayOf(location.formattedId))
+        if (publishBackgroundViews) postUpdate(validLocationList.value, arrayOf(location.formattedId))
     }
 
     /**
@@ -306,6 +310,7 @@ class MainActivityViewModel @Inject constructor(
 
         _loading.value = false
         updating = false
+        weatherRefreshJob = null
     }
 
     private fun checkToUpdateCurrentLocation() {
@@ -462,7 +467,8 @@ class MainActivityViewModel @Inject constructor(
         if (currentLocation.value?.location?.formattedId == (oldLocation?.formattedId ?: location.formattedId)) {
             cancelRequest()
         }
-        updateInnerData(location, oldLocation)
+        // The worker already published widgets, notifications, wallpaper and broadcasts.
+        updateInnerData(location, oldLocation, publishBackgroundViews = false)
     }
 
     // set location.

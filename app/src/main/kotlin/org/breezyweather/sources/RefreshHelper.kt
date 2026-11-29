@@ -151,7 +151,9 @@ class RefreshHelper @Inject constructor(
             LatLng(location.latitude, location.longitude)
         ) > CACHING_DISTANCE_LIMIT
 
-        return result to getWeather(context, updated, coordinatesChanged, ignoreCaching)
+        val weatherResult = getWeather(context, updated, coordinatesChanged, ignoreCaching)
+        val refreshed = updated.copy(parameters = weatherResult.parameters ?: updated.parameters)
+        return LocationResult(refreshed, result.errors) to weatherResult
     }
 
 
@@ -1062,9 +1064,9 @@ class RefreshHelper @Inject constructor(
                 normals = weatherWrapperCompleted.normals ?: emptyMap(),
                 timeZone = location.timeZone
             )
-            locationRepository.insertParameters(location.formattedId, locationParameters)
-            weatherRepository.insert(location, weather)
-            return WeatherResult(weather, errors)
+            val parameterSnapshot = locationParameters.toMap()
+            weatherRepository.insert(location, weather, parameterSnapshot)
+            return WeatherResult(weather, errors, parameterSnapshot)
         } catch (e: Throwable) {
             if (e is CancellationException) throw e
             e.printStackTrace()

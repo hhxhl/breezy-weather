@@ -134,6 +134,7 @@ class WeatherUpdateJob @AssistedInject constructor(
                     try {
                         updateChecker.checkForUpdate(context, forceCheck = false)
                     } catch (e: Exception) {
+                        if (e is CancellationException) throw e
                         e.printStackTrace()
                     }
                 }

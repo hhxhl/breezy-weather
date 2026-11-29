@@ -18,6 +18,7 @@
 package breezyweather.data.weather
 
 import breezyweather.data.DatabaseHandler
+import breezyweather.data.location.replaceLocationParameters
 import breezyweather.domain.location.model.Location
 import breezyweather.domain.weather.model.Alert
 import breezyweather.domain.weather.model.Daily
@@ -102,8 +103,13 @@ class WeatherRepository(
         }
     }
 
-    suspend fun insert(location: Location, weather: Weather) {
+    suspend fun insert(
+        location: Location,
+        weather: Weather,
+        parameters: Map<String, Map<String, String>>? = null,
+    ) {
         handler.await(inTransaction = true) {
+            if (parameters != null) replaceLocationParameters(location.formattedId, parameters)
             // 1. Save Weather (will replace if necessary)
             weathersQueries.insert(
                 // base

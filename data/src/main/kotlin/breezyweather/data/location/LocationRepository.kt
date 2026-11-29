@@ -20,6 +20,7 @@ package breezyweather.data.location
 import android.util.Log
 import breezyweather.data.DatabaseHandler
 import breezyweather.domain.location.model.Location
+import kotlinx.coroutines.CancellationException
 
 class LocationRepository(
     private val handler: DatabaseHandler,
@@ -107,12 +108,13 @@ class LocationRepository(
                         backgroundDayNightType = null // TODO: Deprecated
                     )
 
-                    replaceParameters(location.formattedId, location.parameters)
+                    replaceLocationParameters(location.formattedId, location.parameters)
 
                     location
                 }
             }
         } catch (e: Exception) {
+            if (e is CancellationException) throw e
             Log.e("BreezyWeather", e.toString())
             emptyList()
         }
@@ -120,22 +122,7 @@ class LocationRepository(
 
     suspend fun insertParameters(locationFormattedId: String, locationParameters: Map<String, Map<String, String>>) {
         handler.await(inTransaction = true) {
-            replaceParameters(locationFormattedId, locationParameters)
-        }
-    }
-
-    /** The caller provides the complete parameter snapshot for this location. */
-    private suspend fun replaceParameters(
-        locationFormattedId: String,
-        locationParameters: Map<String, Map<String, String>>,
-    ) {
-        handler.await {
-            location_parametersQueries.deleteParametersForLocation(locationFormattedId)
-            locationParameters.forEach { (source, parameters) ->
-                parameters.forEach { (parameter, value) ->
-                    location_parametersQueries.insert(locationFormattedId, source, parameter, value)
-                }
-            }
+            replaceLocationParameters(locationFormattedId, locationParameters)
         }
     }
 
@@ -214,6 +201,7 @@ class LocationRepository(
             }
             true
         } catch (e: Exception) {
+            if (e is CancellationException) throw e
             Log.e("BreezyWeather", e.toString())
             false
         }
