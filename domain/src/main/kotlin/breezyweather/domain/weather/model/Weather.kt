@@ -24,7 +24,9 @@ import breezyweather.domain.weather.wrappers.PollenWrapper
 import breezyweather.domain.weather.wrappers.WeatherWrapper
 import org.breezyweather.unit.precipitation.Precipitation.Companion.micrometers
 import java.io.Serializable
+import java.util.Calendar
 import java.util.Date
+import java.util.TimeZone
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.hours
@@ -38,36 +40,67 @@ data class Weather(
     val minutelyForecast: List<Minutely> = emptyList(),
     val alertList: List<Alert> = emptyList(),
     val normals: Map<Month, Normals> = emptyMap(),
+    val timeZone: TimeZone? = null,
 ) : Serializable {
 
-    // Only hourly in the future, starting from current hour until the next 24 hours
-    val nextHourlyForecast = hourlyForecast.filter {
-        // Example: 15:01 -> starts at 15:00, 15:59 -> starts at 15:00
-        it.date.time >= System.currentTimeMillis() - 1.hours.inWholeMilliseconds &&
-            it.date.time < System.currentTimeMillis() + 24.hours.inWholeMilliseconds
-    }
-
-    // Only hourly in the future, starting from current hour until the end
-    val fullNextHourlyForecast = hourlyForecast.filter {
-        // Example: 15:01 -> starts at 15:00, 15:59 -> starts at 15:00
-        it.date.time >= System.currentTimeMillis() - 1.hours.inWholeMilliseconds
-    }
-
-    val todayIndex = dailyForecast.indexOfFirst {
-        it.date.time > Date().time - 1.days.inWholeMilliseconds
-    }.let { if (it == -1) null else it }
-    val today
-        get() = todayIndex?.let { dailyForecast.getOrNull(it) }
-    val tomorrow
-        get() = dailyForecast.firstOrNull {
-            it.date.time > Date().time
+    // These views depend on wall-clock time, not the age of this Weather instance.
+    val nextHourlyForecast: List<Hourly>
+        get() {
+            val now = System.currentTimeMillis()
+            return hourlyForecast.filter {
+                it.date.time >= now - 1.hours.inWholeMilliseconds &&
+                    it.date.time < now + 24.hours.inWholeMilliseconds
+            }
         }
 
-    val dailyForecastStartingToday = if (todayIndex != null) {
-        dailyForecast.subList(todayIndex, dailyForecast.size)
-    } else {
-        emptyList()
+    val fullNextHourlyForecast: List<Hourly>
+        get() {
+            val now = System.currentTimeMillis()
+            return hourlyForecast.filter { it.date.time >= now - 1.hours.inWholeMilliseconds }
+        }
+
+    private fun dayStart(now: Long, zone: TimeZone): Calendar =
+        Calendar.getInstance(zone).apply {
+            timeInMillis = now
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+
+    fun todayIndexAt(now: Long): Int? {
+        val zone = timeZone
+        val index = if (zone != null) {
+            val start = dayStart(now, zone)
+            val end = (start.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, 1) }
+            dailyForecast.indexOfFirst { it.date.time >= start.timeInMillis && it.date.time < end.timeInMillis }
+        } else {
+            // Standalone models without location metadata retain the previous date convention.
+            dailyForecast.indexOfFirst { it.date.time > now - 1.days.inWholeMilliseconds }
+        }
+        return index.takeIf { it >= 0 }
     }
+
+    val todayIndex: Int?
+        get() = todayIndexAt(System.currentTimeMillis())
+
+    val today: Daily?
+        get() = todayIndex?.let { dailyForecast.getOrNull(it) }
+
+    val tomorrow: Daily?
+        get() {
+            val now = System.currentTimeMillis()
+            val zone = timeZone
+            if (zone == null) return dailyForecast.firstOrNull { it.date.time > now }
+            val start = dayStart(now, zone).apply { add(Calendar.DAY_OF_YEAR, 1) }
+            val end = (start.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, 1) }
+            return dailyForecast.firstOrNull {
+                it.date.time >= start.timeInMillis && it.date.time < end.timeInMillis
+            }
+        }
+
+    val dailyForecastStartingToday: List<Daily>
+        get() = todayIndex?.let { dailyForecast.subList(it, dailyForecast.size) }.orEmpty()
 
     fun isValid(pollingIntervalHours: Duration?): Boolean {
         val updateTime = base.refreshTime?.time ?: 0
@@ -76,12 +109,13 @@ data class Weather(
             (currentTime >= updateTime && currentTime - updateTime < pollingIntervalHours.inWholeMilliseconds)
     }
 
-    val currentAlertList: List<Alert> = alertList
-        .filter {
-            (it.startDate == null && it.endDate == null) ||
-                (it.startDate != null && it.endDate != null && Date() in it.startDate..it.endDate) ||
-                (it.startDate == null && it.endDate != null && Date() < it.endDate) ||
-                (it.startDate != null && it.endDate == null && Date() > it.startDate)
+    val currentAlertList: List<Alert>
+        get() {
+            val now = Date()
+            return alertList.filter {
+                (it.startDate == null || now >= it.startDate) &&
+                    (it.endDate == null || now < it.endDate)
+            }
         }
 
     val minutelyForecastBy5Minutes: List<Minutely>

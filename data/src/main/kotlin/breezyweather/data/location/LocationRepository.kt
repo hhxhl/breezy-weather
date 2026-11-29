@@ -25,92 +25,44 @@ class LocationRepository(
     private val handler: DatabaseHandler,
 ) {
 
-    suspend fun getLocation(formattedId: String, withParameters: Boolean = true): Location? {
-        val location = handler.awaitOneOrNull {
-            locationsQueries.getLocationById(formattedId, LocationMapper::mapLocation)
+    suspend fun getLocation(formattedId: String, withParameters: Boolean = true): Location? =
+        handler.await(inTransaction = withParameters) {
+            val location = locationsQueries.getLocationById(formattedId, LocationMapper::mapLocation)
+                .executeAsOneOrNull()
+            if (withParameters && location != null) attachParameters(listOf(location)).first() else location
         }
-        return if (withParameters) {
-            location?.copy(
-                // I'm sure there must be a more efficient way
-                parameters = handler.awaitList {
-                    location_parametersQueries.getLocationParametersByLocationId(location.formattedId)
-                }.groupBy(
-                    { it.source },
-                    { it.parameter to it.value_ }
-                ).mapValues { parameterList ->
-                    parameterList.value.associate { it.first to it.second }
-                }
-            )
-        } else {
-            location
-        }
-    }
 
-    suspend fun getFirstLocation(withParameters: Boolean = true): Location? {
-        val location = handler.awaitOneOrNull {
-            locationsQueries.getFirstLocation(LocationMapper::mapLocation)
+    suspend fun getFirstLocation(withParameters: Boolean = true): Location? =
+        handler.await(inTransaction = withParameters) {
+            val location = locationsQueries.getFirstLocation(LocationMapper::mapLocation).executeAsOneOrNull()
+            if (withParameters && location != null) attachParameters(listOf(location)).first() else location
         }
-        return if (withParameters) {
-            location?.copy(
-                // I'm sure there must be a more efficient way
-                parameters = handler.awaitList {
-                    location_parametersQueries.getLocationParametersByLocationId(location.formattedId)
-                }.groupBy(
-                    { it.source },
-                    { it.parameter to it.value_ }
-                ).mapValues { parameterList ->
-                    parameterList.value.associate { it.first to it.second }
-                }
-            )
-        } else {
-            location
-        }
-    }
 
-    suspend fun getXLocations(limit: Int, withParameters: Boolean = true): List<Location> {
-        val locations = handler.awaitList {
-            locationsQueries.getXLocations(limit.toLong(), LocationMapper::mapLocation)
+    suspend fun getXLocations(limit: Int, withParameters: Boolean = true): List<Location> =
+        handler.await(inTransaction = withParameters) {
+            val locations = locationsQueries.getXLocations(limit.toLong(), LocationMapper::mapLocation).executeAsList()
+            if (withParameters) attachParameters(locations) else locations
         }
-        return if (withParameters) {
-            locations.map { location ->
-                location.copy(
-                    // I'm sure there must be a more efficient way
-                    parameters = handler.awaitList {
-                        location_parametersQueries.getLocationParametersByLocationId(location.formattedId)
-                    }.groupBy(
-                        { it.source },
-                        { it.parameter to it.value_ }
-                    ).mapValues { parameterList ->
-                        parameterList.value.associate { it.first to it.second }
-                    }
-                )
+
+    suspend fun getAllLocations(withParameters: Boolean = true): List<Location> =
+        handler.await(inTransaction = withParameters) {
+            val locations = locationsQueries.getAllLocations(LocationMapper::mapLocation).executeAsList()
+            if (withParameters) attachParameters(locations) else locations
+        }
+
+    private suspend fun attachParameters(locations: List<Location>): List<Location> {
+        if (locations.isEmpty()) return locations
+        // Keep below SQLite's legacy bind parameter limit, including very large city lists.
+        val parameters = locations.map { it.formattedId }.chunked(400).flatMap { ids ->
+            handler.awaitList {
+                location_parametersQueries.getLocationParametersByLocationIds(ids)
             }
-        } else {
-            locations
-        }
-    }
-
-    suspend fun getAllLocations(withParameters: Boolean = true): List<Location> {
-        val locations = handler.awaitList {
-            locationsQueries.getAllLocations(LocationMapper::mapLocation)
-        }
-        return if (withParameters) {
-            locations.map { location ->
-                location.copy(
-                    // I'm sure there must be a more efficient way
-                    parameters = handler.awaitList {
-                        location_parametersQueries.getLocationParametersByLocationId(location.formattedId)
-                    }.groupBy(
-                        { it.source },
-                        { it.parameter to it.value_ }
-                    ).mapValues { parameterList ->
-                        parameterList.value.associate { it.first to it.second }
-                    }
-                )
+        }.groupBy { it.location_formatted_id }.mapValues { (_, rows) ->
+            rows.groupBy { it.source }.mapValues { (_, sourceRows) ->
+                sourceRows.associate { it.parameter to it.value_ }
             }
-        } else {
-            locations
         }
+        return locations.map { it.copy(parameters = parameters[it.formattedId].orEmpty()) }
     }
 
     suspend fun addAll(locations: List<Location>): List<Location> {
@@ -155,25 +107,7 @@ class LocationRepository(
                         backgroundDayNightType = null // TODO: Deprecated
                     )
 
-                    // 3. Update location parameters
-                    // 3a. Delete no longer existing parameters
-                    location_parametersQueries.deleteAllNonMatchingParameters(
-                        location.formattedId,
-                        location.parameters.map { it.key }
-                    )
-
-                    // 3b. Insert/replace parameters
-                    location.parameters.forEach { source ->
-                        source.value.forEach {
-                            // Will do a replace if formattedId/parameter already exists
-                            location_parametersQueries.insert(
-                                location.formattedId,
-                                source.key,
-                                it.key,
-                                it.value
-                            )
-                        }
-                    }
+                    replaceParameters(location.formattedId, location.parameters)
 
                     location
                 }
@@ -186,22 +120,20 @@ class LocationRepository(
 
     suspend fun insertParameters(locationFormattedId: String, locationParameters: Map<String, Map<String, String>>) {
         handler.await(inTransaction = true) {
-            // 3a. Delete no longer existing parameters
-            location_parametersQueries.deleteAllNonMatchingParameters(
-                locationFormattedId,
-                locationParameters.map { it.key }
-            )
+            replaceParameters(locationFormattedId, locationParameters)
+        }
+    }
 
-            // 3b. Insert/replace parameters
-            locationParameters.forEach { source ->
-                source.value.forEach {
-                    // Will do a replace if formattedId/parameter already exists
-                    location_parametersQueries.insert(
-                        locationFormattedId,
-                        source.key,
-                        it.key,
-                        it.value
-                    )
+    /** The caller provides the complete parameter snapshot for this location. */
+    private suspend fun replaceParameters(
+        locationFormattedId: String,
+        locationParameters: Map<String, Map<String, String>>,
+    ) {
+        handler.await {
+            location_parametersQueries.deleteParametersForLocation(locationFormattedId)
+            locationParameters.forEach { (source, parameters) ->
+                parameters.forEach { (parameter, value) ->
+                    location_parametersQueries.insert(locationFormattedId, source, parameter, value)
                 }
             }
         }

@@ -40,40 +40,20 @@ class WeatherRepository(
         withAlerts: Boolean = true,
         withNormals: Boolean = true,
     ): Weather? {
-        val weather = handler.awaitOneOrNull {
-            weathersQueries.getWeatherByLocationId(locationFormattedId, WeatherMapper::mapWeather)
-        }
+        return handler.await(inTransaction = true) {
+            val weather = weathersQueries.getWeatherByLocationId(
+                locationFormattedId,
+                WeatherMapper::mapWeather
+            ).executeAsOneOrNull() ?: return@await null
 
-        return if (withDaily || withHourly || withMinutely || withAlerts) {
-            weather?.copy(
-                dailyForecast = if (withDaily) {
-                    getDailyListByLocationId(locationFormattedId)
-                } else {
-                    emptyList()
-                },
-                hourlyForecast = if (withHourly) {
-                    getHourlyListByLocationId(locationFormattedId)
-                } else {
-                    emptyList()
-                },
-                minutelyForecast = if (withMinutely) {
-                    getMinutelyListByLocationId(locationFormattedId)
-                } else {
-                    emptyList()
-                },
-                alertList = if (withAlerts) {
-                    getAlertListByLocationId(locationFormattedId)
-                } else {
-                    emptyList()
-                },
-                normals = if (withNormals) {
-                    getNormalsByLocationId(locationFormattedId)
-                } else {
-                    emptyMap()
-                }
+            weather.copy(
+                dailyForecast = if (withDaily) getDailyListByLocationId(locationFormattedId) else emptyList(),
+                hourlyForecast = if (withHourly) getHourlyListByLocationId(locationFormattedId) else emptyList(),
+                minutelyForecast = if (withMinutely) getMinutelyListByLocationId(locationFormattedId) else emptyList(),
+                alertList = if (withAlerts) getAlertListByLocationId(locationFormattedId) else emptyList(),
+                normals = if (withNormals) getNormalsByLocationId(locationFormattedId) else emptyMap(),
+                timeZone = locationsQueries.getTimeZoneByLocationId(locationFormattedId).executeAsOneOrNull()
             )
-        } else {
-            weather
         }
     }
 

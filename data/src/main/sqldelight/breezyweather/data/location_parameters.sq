@@ -12,10 +12,10 @@ CREATE TABLE location_parameters(
 
 CREATE INDEX location_parameters_location_formatted_id_index ON location_parameters(location_formatted_id);
 
-getLocationParametersByLocationId:
-SELECT source, parameter, value
+getLocationParametersByLocationIds:
+SELECT location_formatted_id, source, parameter, value
 FROM location_parameters
-WHERE location_formatted_id = :locationFormattedId;
+WHERE location_formatted_id IN :locationFormattedIds;
 
 insert:
 INSERT INTO location_parameters(location_formatted_id, source, parameter, value)
@@ -28,10 +28,9 @@ WHERE source = :source
 AND parameter = :parameter
 AND value = :oldValue;
 
-deleteAllNonMatchingParameters:
+deleteParametersForLocation:
 DELETE FROM location_parameters
-WHERE location_formatted_id = :locationFormattedId
-AND parameter NOT IN :locationParameterNames;
+WHERE location_formatted_id = :locationFormattedId;
 
 deleteParameters:
 DELETE FROM location_parameters
