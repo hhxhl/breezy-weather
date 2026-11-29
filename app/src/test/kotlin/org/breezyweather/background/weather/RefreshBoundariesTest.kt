@@ -20,9 +20,9 @@ import breezyweather.domain.location.model.Location
 import breezyweather.domain.weather.model.Astro
 import breezyweather.domain.weather.model.Daily
 import breezyweather.domain.weather.model.Weather
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
-import org.junit.Test
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Test
 import java.util.Calendar
 import java.util.Date
 import java.util.TimeZone
