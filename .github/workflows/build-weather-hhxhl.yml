@@ -7,6 +7,11 @@ on:
         description: 'Branch to build'
         required: true
         default: 'main-hhxhl'
+      run_unit_tests:
+        description: 'Run core JVM regression tests before building'
+        required: false
+        default: true
+        type: boolean
       upload_name:
         description: 'Artifact name'
         required: false
@@ -39,6 +44,16 @@ jobs:
         
       - name: Make gradlew executable
         run: chmod +x gradlew
+
+      - name: Run core JVM regression tests
+        if: inputs.run_unit_tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./gradlew --stacktrace \
+            :app:testBasicDebugUnitTest \
+            :maps-utils:testDebugUnitTest \
+            :weather-unit:testDebugUnitTest
 
       - name: Assemble basic release
         run: ./gradlew assembleBasicRelease
