@@ -105,21 +105,22 @@ object SplitForecastWidgetIMP : AbstractRemoteViewsPresenter() {
             else -> NotificationTextColor.GREY
         }
         val views = buildForecastViews(context, location, iconColor)
+        val cardId = R.id.widget_split_forecast_card
+        views.setViewVisibility(cardId, if (style == "none") View.GONE else View.VISIBLE)
         if (style != "none") {
             views.setImageViewResource(
-                R.id.widget_split_forecast_card,
+                cardId,
                 when (style) {
                     "light" -> R.drawable.widget_card_light
                     "dark" -> R.drawable.widget_card_dark
                     else -> R.drawable.widget_m3_background
                 }
             )
-            views.setInt(
-                R.id.widget_split_forecast_card, "setImageAlpha", (cardAlpha.coerceIn(0, 100) * 255) / 100
-            )
-        } else {
-            views.setViewVisibility(R.id.widget_split_forecast_card, View.GONE)
         }
+        // Keep alpha on the independent background view so replacing its drawable
+        // cannot reset the configured opacity. Reset the old image alpha on reapply.
+        views.setInt(cardId, "setImageAlpha", 255)
+        views.setFloat(cardId, "setAlpha", cardAlpha.coerceIn(0, 100) / 100f)
 
         applyAppearance(views, colors, textSize)
         applyAirQuality(views, context, location, pollenIndexSource)
