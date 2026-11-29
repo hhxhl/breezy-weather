@@ -34,8 +34,8 @@
             <!-- City -->
             <TextView android:id="@+id/widget_material_you_forecast_city"
                 android:layout_width="match_parent" android:layout_height="wrap_content"
-                android:textColor="@color/split_widget_text"
-                android:textSize="@dimen/split_widget_text_large" android:textStyle="normal" android:maxLines="1"
+                android:textColor="@color/split_widget_accent"
+                android:textSize="@dimen/split_widget_text_large" android:textStyle="bold" android:maxLines="1"
                 android:ellipsize="end" android:text="@string/widget_ellipsis" />
             <!-- Current weather: icon on the left, temperature above condition on the right.
                  Keep the row's minimum height near the previous two-row block to avoid

@@ -4,4 +4,5 @@
     <color name="split_widget_text">@color/colorTextLight</color>
     <color name="split_widget_secondary">#B2FFFFFF</color>
     <color name="split_widget_divider">#484848</color>
+    <color name="split_widget_accent">@color/split_widget_accent_dark</color>
 </resources>

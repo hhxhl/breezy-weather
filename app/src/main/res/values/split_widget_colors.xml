@@ -10,4 +10,7 @@
     <color name="split_widget_fixed_light_text">@color/colorTextLight</color>
     <color name="split_widget_fixed_dark_secondary">#B2000000</color>
     <color name="split_widget_fixed_light_secondary">#B2FFFFFF</color>
+    <color name="split_widget_accent_light">#205DAF</color>
+    <color name="split_widget_accent_dark">#A8C7FF</color>
+    <color name="split_widget_accent">@color/split_widget_accent_light</color>
 </resources>

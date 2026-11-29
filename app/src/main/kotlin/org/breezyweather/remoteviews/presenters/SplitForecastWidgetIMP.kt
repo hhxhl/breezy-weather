@@ -212,7 +212,6 @@ object SplitForecastWidgetIMP : AbstractRemoteViewsPresenter() {
         }
         val primaryIds = intArrayOf(
             R.id.widget_material_you_forecast_currentTemperature,
-            R.id.widget_material_you_forecast_city,
             R.id.widget_material_you_forecast_weatherText,
             R.id.widget_split_forecast_air_quality,
             R.id.widget_material_you_forecast_hour_1, R.id.widget_material_you_forecast_hour_2,
@@ -236,6 +235,12 @@ object SplitForecastWidgetIMP : AbstractRemoteViewsPresenter() {
             R.id.widget_split_forecast_temp_separator_5
         )
         primaryIds.forEach { setTextColor(it, primary) }
+        val accent = when {
+            primary == R.color.split_widget_fixed_dark_text -> R.color.split_widget_accent_light
+            primary == R.color.split_widget_fixed_light_text -> R.color.split_widget_accent_dark
+            else -> R.color.split_widget_accent
+        }
+        setTextColor(R.id.widget_material_you_forecast_city, accent)
         val secondaryIds = intArrayOf(
             R.id.widget_split_forecast_date,
             R.id.widget_split_forecast_subtitle,
