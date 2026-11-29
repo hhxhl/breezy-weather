@@ -37,8 +37,6 @@ import androidx.work.workDataOf
 import breezyweather.data.location.LocationRepository
 import breezyweather.data.weather.WeatherRepository
 import breezyweather.domain.location.model.Location
-import com.google.maps.android.SphericalUtil
-import com.google.maps.android.model.LatLng
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 import kotlinx.coroutines.CancellationException
@@ -48,7 +46,6 @@ import org.breezyweather.BreezyWeather
 import org.breezyweather.background.updater.AppUpdateChecker
 import org.breezyweather.common.bus.EventBus
 import org.breezyweather.common.extensions.createFileInCacheDir
-import org.breezyweather.common.extensions.getFormattedDate
 import org.breezyweather.common.extensions.getIsoFormattedDate
 import org.breezyweather.common.extensions.getUriCompat
 import org.breezyweather.common.extensions.isOnline
@@ -57,9 +54,7 @@ import org.breezyweather.common.extensions.setForegroundSafely
 import org.breezyweather.common.extensions.withIOContext
 import org.breezyweather.common.extensions.workManager
 import org.breezyweather.common.options.NotificationStyle
-import org.breezyweather.common.source.LocationResult
 import org.breezyweather.common.source.RefreshError
-import org.breezyweather.common.source.WeatherResult
 import org.breezyweather.domain.location.model.getPlace
 import org.breezyweather.domain.settings.SettingsManager
 import org.breezyweather.remoteviews.Notifications
@@ -112,24 +107,18 @@ class WeatherUpdateJob @AssistedInject constructor(
 
         setForegroundSafely()
 
-        // Set the last update time to now
-        SettingsManager.getInstance(context).weatherUpdateLastTimestamp = Date().time
-
-        val locationFormattedId = inputData.getString(KEY_LOCATION)
-        addLocationToQueue(locationFormattedId)
-
         return withIOContext {
             try {
-                updateWeatherData()
+                refreshHelper.withRefreshLock {
+                    SettingsManager.getInstance(context).weatherUpdateLastTimestamp = Date().time
+                    addLocationToQueue(inputData.getString(KEY_LOCATION))
+                    updateWeatherData()
+                }
                 Result.success()
             } catch (e: Exception) {
-                if (e is CancellationException) {
-                    // Assume success although cancelled
-                    Result.success()
-                } else {
-                    e.printStackTrace()
-                    Result.failure()
-                }
+                if (e is CancellationException) throw e
+                e.printStackTrace()
+                Result.failure()
             } finally {
                 notifier.cancelProgressNotification()
                 /*if (
@@ -205,7 +194,7 @@ class WeatherUpdateJob @AssistedInject constructor(
                     i == 0 ||
                         location.weather?.base?.refreshTime == null ||
                         location.weather!!.base.refreshTime!!.getIsoFormattedDate(location) <
-                        Date().getFormattedDate("yyyy-MM-dd")
+                        Date().getIsoFormattedDate(location)
                 }
                 .toMutableList()
         }
@@ -246,7 +235,7 @@ class WeatherUpdateJob @AssistedInject constructor(
                     skippedUpdates.add(location to context.getString(R.string.skipped_reason_not_always_update))
                 } else {*/
                 try {
-                    val locationResult = updateLocation(location)
+                    val (locationResult, weatherResult) = refreshHelper.refreshLocationWeather(context, location)
                     locationResult.errors.forEach {
                         val shortMessage = it.getMessage(context, sourceManager)
                         if (it.error != RefreshErrorType.NETWORK_UNAVAILABLE &&
@@ -264,17 +253,7 @@ class WeatherUpdateJob @AssistedInject constructor(
                             failedUpdates.add(locationResult.location to shortMessage)
                         }
                     }
-                    if (locationResult.location.isUsable && !locationResult.location.needsGeocodeRefresh) {
-                        val ignoreCaching = SphericalUtil.computeDistanceBetween(
-                            LatLng(locationResult.location.latitude, locationResult.location.longitude),
-                            LatLng(location.latitude, location.longitude)
-                        ) > RefreshHelper.CACHING_DISTANCE_LIMIT
-                        val weatherResult = updateWeather(
-                            locationResult.location,
-                            location.longitude != locationResult.location.longitude ||
-                                location.latitude != locationResult.location.latitude,
-                            ignoreCaching
-                        )
+                    if (weatherResult != null) {
                         newUpdates.add(
                             location to locationResult.location.copy(weather = weatherResult.weather)
                         )
@@ -283,6 +262,7 @@ class WeatherUpdateJob @AssistedInject constructor(
                         }
                     }
                 } catch (e: Throwable) {
+                    if (e is CancellationException) throw e
                     e.printStackTrace()
                     val errorMessage = if (e.message.isNullOrEmpty()) {
                         context.getString(RefreshErrorType.DATA_REFRESH_FAILED.shortMessage)
@@ -298,13 +278,8 @@ class WeatherUpdateJob @AssistedInject constructor(
         notifier.cancelProgressNotification()
 
         if (newUpdates.isNotEmpty()) {
-            // We updated at least one location, so we need to reload location list and make some post-actions
-            val locationList = locationRepository.getAllLocations().toMutableList()
-            for (i in locationList.indices) {
-                locationList[i] = locationList[i].copy(
-                    weather = weatherRepository.getWeatherByLocationId(locationList[i].formattedId)
-                )
-            }
+            // Read only the cities/fields needed by the active background consumers.
+            val locationList = refreshHelper.loadBackgroundLocations(context, forWorker = true)
 
             // Update widgets and notification-widget
             refreshHelper.updateWidgetIfNecessary(context, locationList)
@@ -315,11 +290,9 @@ class WeatherUpdateJob @AssistedInject constructor(
                 refreshHelper.refreshShortcuts(applicationContext, locationList)
             }
 
-            val location = locationList[0]
-            val indexOfFirstLocation = newUpdates.firstOrNull { it.first.formattedId == location.formattedId }
-
-            // Send alert and precipitation for the first location
-            if (indexOfFirstLocation != null) {
+            val location = locationList.firstOrNull()
+            // Send alert and precipitation for the first location, if it was refreshed.
+            if (location != null && newUpdates.any { it.first.formattedId == location.formattedId }) {
                 Notifications.checkAndSendAlert(
                     applicationContext,
                     location,
@@ -364,35 +337,6 @@ class WeatherUpdateJob @AssistedInject constructor(
      */
     private suspend fun updateCoordinates(): List<RefreshError> {
         return refreshHelper.updateCurrentCoordinates(context, true)
-    }
-
-    /**
-     * Updates the location with updated coordinates and reverse geocoding.
-     *
-     * @param location the location to update.
-     * @return location updated.
-     */
-    private suspend fun updateLocation(location: Location): LocationResult {
-        return refreshHelper.getLocation(context, location)
-    }
-
-    /**
-     * Updates the weather for the given location and adds them to the database.
-     *
-     * @param location the location to update.
-     * @return weather.
-     */
-    private suspend fun updateWeather(
-        location: Location,
-        coordinatesChanged: Boolean,
-        ignoreCaching: Boolean,
-    ): WeatherResult {
-        return refreshHelper.getWeather(
-            context,
-            location,
-            coordinatesChanged,
-            ignoreCaching
-        )
     }
 
     private suspend fun withUpdateNotification(

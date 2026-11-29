@@ -20,8 +20,6 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.util.Log
-import breezyweather.data.location.LocationRepository
-import breezyweather.data.weather.WeatherRepository
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -36,8 +34,6 @@ import javax.inject.Inject
 class BootReceiver : BroadcastReceiver() {
 
     @Inject lateinit var refreshHelper: RefreshHelper
-    @Inject lateinit var locationRepository: LocationRepository
-    @Inject lateinit var weatherRepository: WeatherRepository
 
     override fun onReceive(context: Context, intent: Intent) {
         val action = intent.action
@@ -55,15 +51,16 @@ class BootReceiver : BroadcastReceiver() {
                 if (action != ACTION_REFRESH_BOUNDARY) {
                     WeatherUpdateJob.ensureTask(appContext)
                 }
-                val first = locationRepository.getFirstLocation(withParameters = false)?.let {
-                    it.copy(weather = weatherRepository.getWeatherByLocationId(it.formattedId))
-                }
-                // Schedule before doing any optional work, so a failed redraw cannot lose the next alarm.
-                RefreshBoundaries.schedule(appContext, first)
+                val locations = refreshHelper.loadBackgroundLocations(
+                    appContext,
+                    scheduleOnly = action == ACTION_CHECK_SCHEDULE
+                )
+                // Schedule before rendering, so a failed redraw cannot lose the next alarm.
+                RefreshBoundaries.schedule(appContext, locations.firstOrNull())
                 if (action != ACTION_CHECK_SCHEDULE) {
-                    refreshHelper.updateWidgetIfNecessary(appContext)
-                    refreshHelper.updateNotificationIfNecessary(appContext)
-                    refreshHelper.updateWallpaperIfNecessary(listOfNotNull(first))
+                    refreshHelper.updateWidgetIfNecessary(appContext, locations, scheduleBoundary = false)
+                    refreshHelper.updateNotificationIfNecessary(appContext, locations)
+                    refreshHelper.updateWallpaperIfNecessary(locations)
                 }
             } catch (e: Exception) {
                 Log.w("RefreshBoundaries", "Could not restore or refresh background views", e)

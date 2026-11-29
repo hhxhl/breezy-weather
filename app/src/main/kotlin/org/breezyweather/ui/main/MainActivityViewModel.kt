@@ -26,9 +26,9 @@ import androidx.lifecycle.viewModelScope
 import breezyweather.data.location.LocationRepository
 import breezyweather.data.weather.WeatherRepository
 import breezyweather.domain.location.model.Location
-import com.google.maps.android.SphericalUtil
-import com.google.maps.android.model.LatLng
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.runBlocking
@@ -116,6 +116,7 @@ class MainActivityViewModel @Inject constructor(
     private val _initCompleted = MutableStateFlow(false)
     val initCompleted = _initCompleted.asStateFlow()
     private var updating = false
+    private var weatherRefreshJob: Job? = null
 
     // life cycle.
     fun init(formattedId: String? = null) {
@@ -392,7 +393,7 @@ class MainActivityViewModel @Inject constructor(
                 .weatherManualUpdateLastTimestamp = Date().time
             SettingsManager.getInstance(getApplication())
                 .weatherManualUpdateLastLocationId = locationToCheck.formattedId
-            viewModelScope.launchIO {
+            weatherRefreshJob = viewModelScope.launchIO {
                 getWeather(
                     getApplication(),
                     locationToCheck,
@@ -418,7 +419,7 @@ class MainActivityViewModel @Inject constructor(
                 .weatherManualUpdateLastTimestamp = Date().time
             SettingsManager.getInstance(getApplication())
                 .weatherManualUpdateLastLocationId = locationToCheck.formattedId
-            viewModelScope.launchIO {
+            weatherRefreshJob = viewModelScope.launchIO {
                 getWeather(
                     getApplication(),
                     locationToCheck,
@@ -436,6 +437,8 @@ class MainActivityViewModel @Inject constructor(
     }
 
     fun cancelRequest() {
+        weatherRefreshJob?.cancel()
+        weatherRefreshJob = null
         updating = false
         _loading.value = false
     }
@@ -707,36 +710,25 @@ class MainActivityViewModel @Inject constructor(
     ) {
         try {
             runCatching { WeatherUpdateJob.ensureTask(context) }.onFailure { it.printStackTrace() }
-            val locationPositionErrors = if (location.isCurrentPosition) {
-                refreshHelper.updateCurrentCoordinates(context, false)
-            } else {
-                emptyList()
-            }
-
-            val locationResult = refreshHelper.getLocation(context, location)
-            if (locationResult.location.isUsable && !locationResult.location.needsGeocodeRefresh) {
-                val ignoreCaching = SphericalUtil.computeDistanceBetween(
-                    LatLng(locationResult.location.latitude, locationResult.location.longitude),
-                    LatLng(location.latitude, location.longitude)
-                ) > RefreshHelper.CACHING_DISTANCE_LIMIT
-                val weatherResult = refreshHelper.getWeather(
-                    context,
-                    locationResult.location,
-                    location.longitude != locationResult.location.longitude ||
-                        location.latitude != locationResult.location.latitude,
-                    ignoreCaching
-                )
+            refreshHelper.withRefreshLock {
+                val latest = refreshHelper.latestLocationForRefresh(location)
+                val positionErrors = if (latest.isCurrentPosition) {
+                    refreshHelper.updateCurrentCoordinates(context, false)
+                } else {
+                    emptyList()
+                }
+                val (locationResult, weatherResult) = refreshHelper.refreshLocationWeather(context, latest)
                 callback.onCompleted(
-                    locationResult.location.copy(weather = weatherResult.weather),
-                    locationPositionErrors + locationResult.errors + weatherResult.errors
-                )
-            } else {
-                callback.onCompleted(
-                    locationResult.location,
-                    locationPositionErrors + locationResult.errors
+                    if (weatherResult != null) {
+                        locationResult.location.copy(weather = weatherResult.weather)
+                    } else {
+                        locationResult.location
+                    },
+                    positionErrors + locationResult.errors + weatherResult?.errors.orEmpty()
                 )
             }
         } catch (e: Throwable) {
+            if (e is CancellationException) throw e
             // Should never happen
             e.printStackTrace()
             callback.onCompleted(

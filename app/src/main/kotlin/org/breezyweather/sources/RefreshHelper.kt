@@ -38,14 +38,18 @@ import breezyweather.domain.weather.wrappers.WeatherWrapper
 import com.google.maps.android.SphericalUtil
 import com.google.maps.android.model.LatLng
 import io.reactivex.rxjava3.core.Observable
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.rx3.awaitFirstOrElse
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import org.breezyweather.BreezyWeather
 import org.breezyweather.BuildConfig
+import org.breezyweather.background.weather.BackgroundWeatherData
 import org.breezyweather.background.weather.RefreshBoundaries
 import org.breezyweather.common.exceptions.ApiKeyMissingException
 import org.breezyweather.common.exceptions.LocationException
@@ -54,7 +58,6 @@ import org.breezyweather.common.exceptions.ReverseGeocodingException
 import org.breezyweather.common.exceptions.SourceNotInstalledException
 import org.breezyweather.common.exceptions.WeatherException
 import org.breezyweather.common.extensions.currentLocale
-import org.breezyweather.common.extensions.getIsoFormattedDate
 import org.breezyweather.common.extensions.hasPermission
 import org.breezyweather.common.extensions.isOnline
 import org.breezyweather.common.extensions.locationManager
@@ -62,7 +65,7 @@ import org.breezyweather.common.extensions.roundDecimals
 import org.breezyweather.common.extensions.shortcutManager
 import org.breezyweather.common.extensions.sizeInBytes
 import org.breezyweather.common.extensions.toCalendarWithTimeZone
-import org.breezyweather.common.extensions.toDateNoHour
+import org.breezyweather.common.options.NotificationStyle
 import org.breezyweather.common.source.AddressSource
 import org.breezyweather.common.source.BroadcastSource
 import org.breezyweather.common.source.ConfigurableSource
@@ -101,12 +104,13 @@ import org.breezyweather.ui.main.utils.RefreshErrorType
 import org.breezyweather.ui.theme.resource.ResourcesProviderFactory
 import org.breezyweather.wallpaper.MaterialLiveWallpaperService
 import java.util.Calendar
+import java.util.Collections
 import java.util.Date
 import java.util.TimeZone
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import javax.inject.Inject
 import kotlin.math.min
-import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.minutes
 
@@ -116,6 +120,40 @@ class RefreshHelper @Inject constructor(
     private val weatherRepository: WeatherRepository,
     private val currentLocationStore: CurrentLocationStore,
 ) {
+    private val backgroundWeatherData = BackgroundWeatherData(locationRepository, weatherRepository)
+
+    /** Serializes foreground and worker refreshes, including their database writes. */
+    suspend fun <T> withRefreshLock(block: suspend () -> T): T = refreshMutex.withLock { block() }
+
+    /** Adopt a newer persisted refresh, without replacing pending source changes from the UI. */
+    suspend fun latestLocationForRefresh(location: Location): Location {
+        val previous = location.weather?.base?.refreshTime ?: return location
+        val stored = locationRepository.getLocation(location.formattedId) ?: return location
+        fun sources(value: Location) = listOf(
+            value.forecastSource, value.currentSource, value.airQualitySource, value.pollenSource,
+            value.minutelySource, value.alertSource, value.normalsSource, value.reverseGeocodingSource
+        )
+        if (sources(stored) != sources(location)) return location
+        val weather = weatherRepository.getWeatherByLocationId(stored.formattedId) ?: return location
+        if (weather.base.refreshTime?.after(previous) != true) return location
+        return stored.copy(weather = weather)
+    }
+
+    /** Shared location-to-weather pipeline; callers hold the refresh lock. */
+    suspend fun refreshLocationWeather(context: Context, location: Location): Pair<LocationResult, WeatherResult?> {
+        val result = getLocation(context, location)
+        val updated = result.location
+        if (!updated.isUsable || updated.needsGeocodeRefresh) return result to null
+
+        val coordinatesChanged = location.longitude != updated.longitude || location.latitude != updated.latitude
+        val ignoreCaching = SphericalUtil.computeDistanceBetween(
+            LatLng(updated.latitude, updated.longitude),
+            LatLng(location.latitude, location.longitude)
+        ) > CACHING_DISTANCE_LIMIT
+
+        return result to getWeather(context, updated, coordinatesChanged, ignoreCaching)
+    }
+
 
     /**
      * Get updated coordinates from the location service
@@ -174,6 +212,7 @@ class RefreshHelper @Inject constructor(
 
             return emptyList()
         } catch (e: Throwable) {
+            if (e is CancellationException) throw e
             listOf(
                 RefreshError(
                     RefreshErrorType.getTypeFromThrowable(context, e, RefreshErrorType.LOCATION_FAILED),
@@ -296,6 +335,7 @@ class RefreshHelper @Inject constructor(
                     }
                 }
             } catch (e: Throwable) {
+                if (e is CancellationException) throw e
                 currentErrors.add(
                     RefreshError(
                         RefreshErrorType.getTypeFromThrowable(
@@ -325,7 +365,8 @@ class RefreshHelper @Inject constructor(
                         ).also {
                             needsSavingToDb = true
                         }
-                    } catch (_: Throwable) {
+                    } catch (e: Throwable) {
+                        if (e is CancellationException) throw e
                         /*
                          * Returns the original location
                          * Previously, we used to return the new coordinates without the reverse geocoding,
@@ -488,7 +529,8 @@ class RefreshHelper @Inject constructor(
                         location
                     }
                 }
-            } catch (_: Throwable) {
+            } catch (e: Throwable) {
+                if (e is CancellationException) throw e
                 location
             }
         } else {
@@ -563,13 +605,18 @@ class RefreshHelper @Inject constructor(
             )
 
             val languageUpdateTime = SettingsManager.getInstance(context).languageUpdateLastTimestamp
-            val locationParameters = location.parameters.toMutableMap()
+            val locationParameters = ConcurrentHashMap(location.parameters)
 
-            // COMPLETE BACK TO YESTERDAY 00:00 MAX
-            // TODO: Use Calendar to handle DST
-            val yesterdayMidnight = Date(Date().time - 1.days.inWholeMilliseconds)
-                .getIsoFormattedDate(location)
-                .toDateNoHour(location.timeZone)!!
+            // Calendar arithmetic preserves local midnight across 23/25-hour DST days.
+            val todayStart = Calendar.getInstance(location.timeZone).apply {
+                set(Calendar.HOUR_OF_DAY, 0)
+                set(Calendar.MINUTE, 0)
+                set(Calendar.SECOND, 0)
+                set(Calendar.MILLISECOND, 0)
+            }
+            val todayMidnight = todayStart.time
+            val yesterdayMidnight = (todayStart.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, -1) }.time
+            val tomorrowMidnight = (todayStart.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, 1) }.time
             var forecastUpdateTime = base.forecastUpdateTime
             var currentUpdateTime = base.currentUpdateTime
             var airQualityUpdateTime = base.airQualityUpdateTime
@@ -594,7 +641,7 @@ class RefreshHelper @Inject constructor(
             val errors = CopyOnWriteArrayList<RefreshError>()
             val weatherWrapper = if (featuresBySources.isNotEmpty()) {
                 val semaphore = Semaphore(5)
-                val sourceCalls = mutableMapOf<String, WeatherWrapper?>()
+                val sourceCalls = Collections.synchronizedMap(mutableMapOf<String, WeatherWrapper?>())
                 coroutineScope {
                     featuresBySources
                         .map { entry ->
@@ -705,7 +752,7 @@ class RefreshHelper @Inject constructor(
                                                 service
                                                     .requestWeather(
                                                         context,
-                                                        location.copy(parameters = locationParameters),
+                                                        location.copy(parameters = locationParameters.toMap()),
                                                         featuresToUpdate
                                                     ).awaitFirstOrElse {
                                                         featuresToUpdate.forEach {
@@ -720,6 +767,7 @@ class RefreshHelper @Inject constructor(
                                                         null
                                                     }
                                             } catch (e: Throwable) {
+                                                if (e is CancellationException) throw e
                                                 e.printStackTrace()
                                                 featuresToUpdate.forEach {
                                                     errors.add(
@@ -969,8 +1017,7 @@ class RefreshHelper @Inject constructor(
                 it.date.time >= System.currentTimeMillis() - 1.hours.inWholeMilliseconds
             }
             val currentDay = dailyForecast.firstOrNull {
-                // Adding 23 hours just to be safe in case of DST
-                it.date.time >= yesterdayMidnight.time + 23.hours.inWholeMilliseconds
+                it.date >= todayMidnight && it.date < tomorrowMidnight
             }
 
             val weather = Weather(
@@ -1012,12 +1059,14 @@ class RefreshHelper @Inject constructor(
                     ?.mapNotNull { it.toValidOrNull() }
                     ?: emptyList(),
                 alertList = weatherWrapperCompleted.alertList ?: emptyList(),
-                normals = weatherWrapperCompleted.normals ?: emptyMap()
+                normals = weatherWrapperCompleted.normals ?: emptyMap(),
+                timeZone = location.timeZone
             )
             locationRepository.insertParameters(location.formattedId, locationParameters)
             weatherRepository.insert(location, weather)
             return WeatherResult(weather, errors)
         } catch (e: Throwable) {
+            if (e is CancellationException) throw e
             e.printStackTrace()
             return WeatherResult(
                 location.weather,
@@ -1048,12 +1097,17 @@ class RefreshHelper @Inject constructor(
                 }
             }
         } catch (e: Throwable) {
+            if (e is CancellationException) throw e
             return Observable.error(e)
         }
     }
 
-    fun updateWidgetIfNecessary(context: Context, locationList: List<Location>) {
-        RefreshBoundaries.schedule(context, locationList.firstOrNull())
+    fun updateWidgetIfNecessary(
+        context: Context,
+        locationList: List<Location>,
+        scheduleBoundary: Boolean = true,
+    ) {
+        if (scheduleBoundary) RefreshBoundaries.schedule(context, locationList.firstOrNull())
         if (locationList.isEmpty()) return
         if (DayWidgetIMP.isInUse(context)) {
             DayWidgetIMP.updateWidgetView(
@@ -1130,22 +1184,7 @@ class RefreshHelper @Inject constructor(
     }
 
     suspend fun updateWidgetIfNecessary(context: Context) {
-        val locationList = locationRepository.getXLocations(3, withParameters = false).toMutableList()
-        if (locationList.isNotEmpty()) {
-            for (i in locationList.indices) {
-                locationList[i] = locationList[i].copy(
-                    weather = weatherRepository.getWeatherByLocationId(
-                        locationList[i].formattedId,
-                        withDaily = true,
-                        withHourly = i == 0, // Not needed in multi city
-                        withMinutely = false,
-                        withAlerts = i == 0, // Not needed in multi city
-                        withNormals = false
-                    )
-                )
-            }
-            updateWidgetIfNecessary(context, locationList)
-        }
+        updateWidgetIfNecessary(context, backgroundWeatherData.load(3))
     }
 
     fun updateNotificationIfNecessary(context: Context, locationList: List<Location>) {
@@ -1156,21 +1195,33 @@ class RefreshHelper @Inject constructor(
 
     suspend fun updateNotificationIfNecessary(context: Context) {
         if (WidgetNotificationIMP.isEnabled(context)) {
-            val locationList = locationRepository.getXLocations(4, withParameters = false).toMutableList()
-            for (i in locationList.indices) {
-                locationList[i] = locationList[i].copy(
-                    weather = weatherRepository.getWeatherByLocationId(
-                        locationList[i].formattedId,
-                        withDaily = true,
-                        withHourly = i == 0, // Not needed in multi city
-                        withMinutely = false,
-                        withAlerts = i == 0, // Not needed in multi city
-                        withNormals = false
-                    )
-                )
-            }
-            updateNotificationIfNecessary(context, locationList)
+            updateNotificationIfNecessary(context, backgroundWeatherData.load(4))
         }
+    }
+
+    /** A single short-lived snapshot for all background consumers of the same refresh. */
+    suspend fun loadBackgroundLocations(
+        context: Context,
+        forWorker: Boolean = false,
+        scheduleOnly: Boolean = false,
+    ): List<Location> {
+        if (scheduleOnly) return backgroundWeatherData.load(1, scheduleOnly = true)
+        if (forWorker && isBroadcastSourcesEnabled(context)) {
+            return backgroundWeatherData.loadAll()
+        }
+        val widgetCount = if (MultiCityWidgetIMP.isInUse(context)) 3 else 1
+        val notificationCount = if (WidgetNotificationIMP.isEnabled(context) &&
+            SettingsManager.getInstance(context).widgetNotificationStyle == NotificationStyle.CITIES
+        ) 4 else 1
+        val shortcutCount = if (forWorker && Build.VERSION.SDK_INT >= Build.VERSION_CODES.N_MR1) {
+            (context.shortcutManager?.maxShortcutCountPerActivity ?: 1) - 1
+        } else {
+            0
+        }
+        return backgroundWeatherData.load(
+            maxOf(widgetCount, notificationCount, shortcutCount),
+            includeMinutely = forWorker
+        )
     }
 
     fun updateWallpaperIfNecessary(locationList: List<Location>) {
@@ -1470,6 +1521,8 @@ class RefreshHelper @Inject constructor(
     }
 
     companion object {
+        private val refreshMutex = Mutex()
+
         private const val WAIT_MINIMUM = 1
         private const val WAIT_REGULAR = 5
         private const val WAIT_RESTRICTED = 15
