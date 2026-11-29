@@ -76,7 +76,7 @@
 
     <application
         android:icon="@mipmap/ic_launcher"
-        android:label="@string/brand_name"
+        android:label="@string/app_display_name"
         android:name=".BreezyWeather"
         android:supportsRtl="true"
         android:localeConfig="@xml/locales_config"
@@ -133,7 +133,7 @@
             android:exported="true"
             android:icon="@mipmap/ic_launcher"
             android:roundIcon="@mipmap/ic_launcher_round"
-            android:label="@string/brand_name"
+            android:label="@string/app_display_name"
             android:targetActivity=".ui.main.MainActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -329,7 +329,7 @@
         <service
             android:name=".background.interfaces.TileService"
             android:foregroundServiceType="specialUse"
-            android:label="@string/brand_name"
+            android:label="@string/app_display_name"
             android:icon="@drawable/weather_clear_day_mini_light"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE"
             android:exported="true">
