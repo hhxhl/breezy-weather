@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="split_widget_background">@android:color/system_accent2_50</color>
+    <color name="split_widget_text">@android:color/system_neutral1_900</color>
+    <color name="split_widget_secondary">@android:color/system_neutral2_700</color>
+    <color name="split_widget_divider">@android:color/system_neutral2_300</color>
+</resources>

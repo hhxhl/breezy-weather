@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="split_widget_background">@color/md_theme_surface</color>
+    <color name="split_widget_text">@color/colorTextLight</color>
+    <color name="split_widget_secondary">#B2FFFFFF</color>
+    <color name="split_widget_divider">#484848</color>
+</resources>

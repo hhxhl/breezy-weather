@@ -19,10 +19,8 @@ package org.breezyweather.remoteviews.presenters
 import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.Context
-import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.content.res.Resources
-import android.graphics.Color
 import android.os.Build
 import android.util.TypedValue
 import android.view.View
@@ -98,7 +96,6 @@ object SplitForecastWidgetIMP : AbstractRemoteViewsPresenter() {
         // location-based theme setting. Keep explicit card/text color choices unchanged.
         val style = cardStyle ?: "auto"
         val textSetting = textColor ?: "auto"
-        val colors = resolveTextColors(context, style, textSetting)
         val iconColor = when {
             textSetting == "dark" || (textSetting == "auto" && style == "light") -> NotificationTextColor.DARK
             textSetting == "light" || (textSetting == "auto" && style == "dark") -> NotificationTextColor.LIGHT
@@ -111,9 +108,9 @@ object SplitForecastWidgetIMP : AbstractRemoteViewsPresenter() {
             views.setImageViewResource(
                 cardId,
                 when (style) {
-                    "light" -> R.drawable.widget_card_light
-                    "dark" -> R.drawable.widget_card_dark
-                    else -> R.drawable.widget_m3_background
+                    "light" -> R.drawable.split_widget_background_light
+                    "dark" -> R.drawable.split_widget_background_dark
+                    else -> R.drawable.split_widget_background
                 }
             )
         }
@@ -122,7 +119,7 @@ object SplitForecastWidgetIMP : AbstractRemoteViewsPresenter() {
         views.setInt(cardId, "setImageAlpha", 255)
         views.setFloat(cardId, "setAlpha", cardAlpha.coerceIn(0, 100) / 100f)
 
-        applyAppearance(views, colors, textSize)
+        applyAppearance(context, views, style, textSetting, textSize)
         applyAirQuality(views, context, location, pollenIndexSource)
 
         if (location != null) {
@@ -186,52 +183,31 @@ object SplitForecastWidgetIMP : AbstractRemoteViewsPresenter() {
         }
     }
 
-    private data class SplitTextColors(val day: Int, val night: Int)
-
-    private fun resolveTextColors(context: Context, style: String, textSetting: String): SplitTextColors {
-        val darkText = ContextCompat.getColor(context, R.color.colorTextDark)
-        val lightText = ContextCompat.getColor(context, R.color.colorTextLight)
-        return when (textSetting) {
-            "dark" -> SplitTextColors(darkText, darkText)
-            "light" -> SplitTextColors(lightText, lightText)
-            else -> when (style) {
-                "light" -> SplitTextColors(darkText, darkText)
-                "dark" -> SplitTextColors(lightText, lightText)
-                "auto" -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    // Material You tones contrast with the M3 accent surfaces used by this widget.
-                    SplitTextColors(
-                        context.getColor(android.R.color.system_neutral1_900),
-                        context.getColor(android.R.color.system_neutral1_50)
-                    )
-                } else {
-                    SplitTextColors(darkText, lightText)
-                }
-                // Transparent: do not read the wallpaper (live wallpapers cannot be sampled reliably).
-                else -> SplitTextColors(darkText, lightText)
-            }
-        }
-    }
-
     private fun applyAppearance(
+        context: Context,
         views: RemoteViews,
-        colors: SplitTextColors,
+        style: String,
+        textSetting: String,
         textSize: Int,
     ) {
-        fun secondary(color: Int): Int = Color.argb(
-            (Color.alpha(color) * 0.70f).toInt(),
-            Color.red(color), Color.green(color), Color.blue(color)
-        )
-        fun setTextColor(id: Int, day: Int, night: Int) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && day != night) {
-                // The launcher selects day/night at RemoteViews application time.
-                views.setColorStateList(
-                    id, "setTextColor", ColorStateList.valueOf(day), ColorStateList.valueOf(night)
-                )
+        val (primary, secondary) = when {
+            textSetting == "dark" || (textSetting == "auto" && style == "light") ->
+                R.color.split_widget_fixed_dark_text to R.color.split_widget_fixed_dark_secondary
+            textSetting == "light" || (textSetting == "auto" && style == "dark") ->
+                R.color.split_widget_fixed_light_text to R.color.split_widget_fixed_light_secondary
+            else -> R.color.split_widget_text to R.color.split_widget_secondary
+        }
+        fun setTextColor(id: Int, color: Int) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                // The launcher resolves system colors and night resources on application.
+                views.setColorStateList(id, "setTextColor", color)
             } else {
-                // Before Android 12, use the system configuration, not this app's local theme.
-                val systemNight = (Resources.getSystem().configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
-                    Configuration.UI_MODE_NIGHT_YES
-                views.setTextColor(id, if (systemNight) night else day)
+                // Keep the legacy fallback isolated from the Android 12+ resource path.
+                val configuration = Configuration(context.resources.configuration).apply {
+                    uiMode = (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or
+                        (Resources.getSystem().configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK)
+                }
+                views.setTextColor(id, ContextCompat.getColor(context.createConfigurationContext(configuration), color))
             }
         }
         val primaryIds = intArrayOf(
@@ -259,7 +235,7 @@ object SplitForecastWidgetIMP : AbstractRemoteViewsPresenter() {
             R.id.widget_split_forecast_temp_separator_3, R.id.widget_split_forecast_temp_separator_4,
             R.id.widget_split_forecast_temp_separator_5
         )
-        primaryIds.forEach { setTextColor(it, colors.day, colors.night) }
+        primaryIds.forEach { setTextColor(it, primary) }
         val secondaryIds = intArrayOf(
             R.id.widget_split_forecast_date,
             R.id.widget_split_forecast_subtitle,
@@ -269,20 +245,22 @@ object SplitForecastWidgetIMP : AbstractRemoteViewsPresenter() {
             R.id.widget_material_you_forecast_nightTemperature_4,
             R.id.widget_material_you_forecast_nightTemperature_5
         )
-        secondaryIds.forEach { setTextColor(it, secondary(colors.day), secondary(colors.night)) }
+        secondaryIds.forEach { setTextColor(it, secondary) }
 
         // Reuse Breezy Weather's original widget-wide text size percentage.
         // Keep the current large temperature on its XML AutoSize (20-36sp) so it
         // can shrink to fit narrow columns and negative temperatures.
         val scale = textSize.coerceIn(50, 250) / 100f
-        fun scaleText(id: Int, baseSp: Float) {
-            views.setTextViewTextSize(id, TypedValue.COMPLEX_UNIT_SP, baseSp * scale)
+        fun scaleText(id: Int, size: Int) {
+            val value = TypedValue()
+            context.resources.getValue(size, value, true)
+            views.setTextViewTextSize(id, TypedValue.COMPLEX_UNIT_SP, TypedValue.complexToFloat(value.data) * scale)
         }
-        scaleText(R.id.widget_material_you_forecast_city, 13f)
-        scaleText(R.id.widget_material_you_forecast_weatherText, 12f)
-        scaleText(R.id.widget_split_forecast_air_quality, 12f)
-        scaleText(R.id.widget_split_forecast_date, 12f)
-        scaleText(R.id.widget_split_forecast_subtitle, 12f)
+        scaleText(R.id.widget_material_you_forecast_city, R.dimen.split_widget_text_large)
+        scaleText(R.id.widget_material_you_forecast_weatherText, R.dimen.split_widget_text_medium)
+        scaleText(R.id.widget_split_forecast_air_quality, R.dimen.split_widget_text_medium)
+        scaleText(R.id.widget_split_forecast_date, R.dimen.split_widget_text_medium)
+        scaleText(R.id.widget_split_forecast_subtitle, R.dimen.split_widget_text_medium)
 
         val labelIds = intArrayOf(
             R.id.widget_material_you_forecast_hour_1,
@@ -296,7 +274,7 @@ object SplitForecastWidgetIMP : AbstractRemoteViewsPresenter() {
             R.id.widget_material_you_forecast_week_4,
             R.id.widget_material_you_forecast_week_5
         )
-        labelIds.forEach { scaleText(it, 12f) }
+        labelIds.forEach { scaleText(it, R.dimen.split_widget_text_medium) }
         val hourlyTemperatures = intArrayOf(
             R.id.widget_material_you_forecast_hourlyTemperature_1,
             R.id.widget_material_you_forecast_hourlyTemperature_2,
@@ -304,7 +282,7 @@ object SplitForecastWidgetIMP : AbstractRemoteViewsPresenter() {
             R.id.widget_material_you_forecast_hourlyTemperature_4,
             R.id.widget_material_you_forecast_hourlyTemperature_5
         )
-        hourlyTemperatures.forEach { scaleText(it, 13f) }
+        hourlyTemperatures.forEach { scaleText(it, R.dimen.split_widget_text_large) }
         val dailyTemperatures = intArrayOf(
             R.id.widget_material_you_forecast_dayTemperature_1,
             R.id.widget_material_you_forecast_dayTemperature_2,
@@ -322,7 +300,7 @@ object SplitForecastWidgetIMP : AbstractRemoteViewsPresenter() {
             R.id.widget_split_forecast_temp_separator_4,
             R.id.widget_split_forecast_temp_separator_5
         )
-        dailyTemperatures.forEach { scaleText(it, 11f) }
+        dailyTemperatures.forEach { scaleText(it, R.dimen.split_widget_text_small) }
     }
 
     private fun buildForecastViews(

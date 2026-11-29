@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <dimen name="split_widget_background_radius">28dp</dimen>
+    <dimen name="split_widget_content_inset">10dp</dimen>
+    <dimen name="split_widget_spacing_small">4dp</dimen>
+    <dimen name="split_widget_divider_width">1dp</dimen>
+    <dimen name="split_widget_column_start">5dp</dimen>
+    <dimen name="split_widget_column_end">7dp</dimen>
+    <dimen name="split_widget_forecast_inset">6dp</dimen>
+    <dimen name="split_widget_summary_min_height">65dp</dimen>
+    <dimen name="split_widget_current_icon_size">48dp</dimen>
+    <dimen name="split_widget_current_temp_height">44dp</dimen>
+    <dimen name="split_widget_forecast_icon_size">22dp</dimen>
+    <dimen name="split_widget_detail_gap">3dp</dimen>
+    <dimen name="split_widget_compact_gap">1dp</dimen>
+    <dimen name="split_widget_text_small">11sp</dimen>
+    <dimen name="split_widget_text_medium">12sp</dimen>
+    <dimen name="split_widget_text_large">13sp</dimen>
+    <dimen name="split_widget_temperature_text">32sp</dimen>
+    <dimen name="split_widget_temperature_min_text">20sp</dimen>
+    <dimen name="split_widget_text_size_step">1sp</dimen>
+</resources>

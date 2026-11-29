@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="split_widget_background">@color/md_theme_surface</color>
+    <color name="split_widget_text">@color/colorTextDark</color>
+    <color name="split_widget_secondary">#B2000000</color>
+    <color name="split_widget_divider">#C7C7C7</color>
+    <color name="split_widget_background_light">#FFFDFCFF</color>
+    <color name="split_widget_background_dark">#FF1B1B1B</color>
+    <color name="split_widget_fixed_dark_text">@color/colorTextDark</color>
+    <color name="split_widget_fixed_light_text">@color/colorTextLight</color>
+    <color name="split_widget_fixed_dark_secondary">#B2000000</color>
+    <color name="split_widget_fixed_light_secondary">#B2FFFFFF</color>
+</resources>
