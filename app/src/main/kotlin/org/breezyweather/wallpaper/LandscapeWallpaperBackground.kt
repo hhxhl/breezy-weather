@@ -29,8 +29,9 @@ import androidx.core.graphics.ColorUtils
 import org.breezyweather.ui.theme.weatherView.WeatherView
 
 /**
- * Static mountain lake behind the existing weather animation. Geometry stays the same across weather
- * and daylight changes; only the palette changes. Paths and shader are prepared once per scene.
+ * Mountain lake with a static sky and one rigid ground layer. The ground can rotate around the
+ * midpoint of the waterline using the wallpaper renderer's existing smoothed gravity angle.
+ * Paths and shaders are prepared once per scene; drawing without rotation is the neutral background.
  */
 internal class LandscapeWallpaperBackground(
     @WeatherView.WeatherKindRule weatherKind: Int,
@@ -70,20 +71,21 @@ internal class LandscapeWallpaperBackground(
 
         // Distant ridges and faceted mountain slopes.
         layer(mix(palette.mountain, palette.skyBottom, 0.55f)) {
-            moveTo(0f, 577f); lineTo(34f, 566f); lineTo(92f, 546f)
+            moveTo(EDGE_LEFT, 577f); lineTo(0f, 577f); lineTo(34f, 566f); lineTo(92f, 546f)
             lineTo(144f, 566f); lineTo(194f, 554f); lineTo(262f, 523f)
-            lineTo(306f, 543f); lineTo(360f, 552f); lineTo(360f, 641f)
-            lineTo(0f, 641f); close()
+            lineTo(306f, 543f); lineTo(360f, 552f); lineTo(EDGE_RIGHT, 552f)
+            lineTo(EDGE_RIGHT, 641f); lineTo(EDGE_LEFT, 641f); close()
         }
         layer(palette.mountain) {
-            moveTo(0f, 601f); lineTo(77f, 580f); lineTo(133f, 594f)
+            moveTo(EDGE_LEFT, 601f); lineTo(0f, 601f); lineTo(77f, 580f); lineTo(133f, 594f)
             lineTo(201f, 556f); lineTo(274f, 515f); lineTo(312f, 533f)
-            lineTo(329f, 530f); lineTo(360f, 546f); lineTo(360f, 641f)
-            lineTo(0f, 641f); close()
+            lineTo(329f, 530f); lineTo(360f, 546f); lineTo(EDGE_RIGHT, 546f)
+            lineTo(EDGE_RIGHT, 641f); lineTo(EDGE_LEFT, 641f); close()
         }
         layer(mix(palette.mountain, palette.forest, 0.24f)) {
             moveTo(274f, 515f); lineTo(256f, 555f); lineTo(285f, 566f)
-            lineTo(217f, 603f); lineTo(360f, 641f); lineTo(360f, 546f)
+            lineTo(217f, 603f); lineTo(360f, 641f); lineTo(EDGE_RIGHT, 641f)
+            lineTo(EDGE_RIGHT, 546f); lineTo(360f, 546f)
             lineTo(329f, 530f); lineTo(312f, 533f); close()
         }
         layer(palette.snow) {
@@ -94,14 +96,15 @@ internal class LandscapeWallpaperBackground(
             lineTo(67f, 560f); lineTo(61f, 566f); lineTo(87f, 555f); close()
         }
         layer(mix(palette.mountain, palette.forest, 0.52f)) {
-            moveTo(0f, 606f); quadTo(63f, 573f, 133f, 609f)
+            moveTo(EDGE_LEFT, 606f); lineTo(0f, 606f); quadTo(63f, 573f, 133f, 609f)
             quadTo(172f, 620f, 206f, 600f); quadTo(291f, 566f, 360f, 567f)
-            lineTo(360f, 642f); lineTo(0f, 642f); close()
+            lineTo(EDGE_RIGHT, 567f); lineTo(EDGE_RIGHT, 642f)
+            lineTo(EDGE_LEFT, 642f); close()
         }
         layer(mix(palette.grass, palette.mountain, 0.34f)) {
-            moveTo(0f, 636f); quadTo(91f, 610f, 153f, 625f)
-            quadTo(255f, 596f, 360f, 583f); lineTo(360f, 642f)
-            lineTo(0f, 642f); close()
+            moveTo(EDGE_LEFT, 636f); lineTo(0f, 636f); quadTo(91f, 610f, 153f, 625f)
+            quadTo(255f, 596f, 360f, 583f); lineTo(EDGE_RIGHT, 583f)
+            lineTo(EDGE_RIGHT, 642f); lineTo(EDGE_LEFT, 642f); close()
         }
 
         // Two wooded shores. All trees are batched into a single path.
@@ -116,10 +119,10 @@ internal class LandscapeWallpaperBackground(
                 val y = 640f - i * 0.95f
                 tree(x, y, 10f + (i % 3) * 3f)
             }
-            moveTo(0f, 606f); quadTo(90f, 624f, 128f, 641f)
-            lineTo(0f, 641f); close()
+            moveTo(EDGE_LEFT, 606f); lineTo(0f, 606f); quadTo(90f, 624f, 128f, 641f)
+            lineTo(EDGE_LEFT, 641f); close()
             moveTo(260f, 641f); quadTo(310f, 628f, 360f, 620f)
-            lineTo(360f, 641f); close()
+            lineTo(EDGE_RIGHT, 620f); lineTo(EDGE_RIGHT, 641f); close()
         }
     }
 
@@ -142,12 +145,16 @@ internal class LandscapeWallpaperBackground(
             lineTo(280f, 665f); lineTo(208f, 656f); close()
         }
         layer(palette.grass) {
-            moveTo(0f, 724f); cubicTo(88f, 737f, 180f, 779f, 360f, 794f)
-            lineTo(360f, 800f); lineTo(0f, 800f); close()
+            moveTo(EDGE_LEFT, 724f); lineTo(0f, 724f)
+            cubicTo(88f, 737f, 180f, 779f, 360f, 794f)
+            lineTo(EDGE_RIGHT, 794f); lineTo(EDGE_RIGHT, EDGE_BOTTOM)
+            lineTo(EDGE_LEFT, EDGE_BOTTOM); close()
         }
         layer(mix(palette.grass, palette.forest, 0.48f)) {
-            moveTo(0f, 755f); cubicTo(126f, 768f, 225f, 797f, 360f, 798f)
-            lineTo(360f, 800f); lineTo(0f, 800f); close()
+            moveTo(EDGE_LEFT, 755f); lineTo(0f, 755f)
+            cubicTo(126f, 768f, 225f, 797f, 360f, 798f)
+            lineTo(EDGE_RIGHT, 798f); lineTo(EDGE_RIGHT, EDGE_BOTTOM)
+            lineTo(EDGE_LEFT, EDGE_BOTTOM); close()
             addOval(-12f, 707f, 25f, 737f, Path.Direction.CW)
             addOval(12f, 717f, 52f, 746f, Path.Direction.CW)
             addOval(328f, 766f, 379f, 800f, Path.Direction.CW)
@@ -159,19 +166,41 @@ internal class LandscapeWallpaperBackground(
     }
 
     override fun draw(canvas: Canvas) {
+        // A neutral still image for the system color extraction and non-animated rendering.
+        drawSky(canvas)
+        drawGround(canvas, 0f)
+    }
+
+    fun drawSky(canvas: Canvas) {
         if (bounds.isEmpty) return
         val save = canvas.save()
         try {
+            canvas.clipRect(bounds)
             canvas.translate(bounds.left.toFloat(), bounds.top.toFloat())
-            canvas.scale(bounds.width() / 360f, bounds.height() / 800f)
+            canvas.scale(bounds.width() / WIDTH, bounds.height() / HEIGHT)
             paint.alpha = drawableAlpha
             paint.shader = sky
-            canvas.drawRect(0f, 0f, 360f, 800f, paint)
+            canvas.drawRect(0f, 0f, WIDTH, HEIGHT, paint)
             paint.shader = null
+        } finally {
+            canvas.restoreToCount(save)
+        }
+    }
+
+    fun drawGround(canvas: Canvas, rotation: Float) {
+        if (bounds.isEmpty) return
+        val save = canvas.save()
+        try {
+            canvas.clipRect(bounds)
+            canvas.translate(bounds.left.toFloat(), bounds.top.toFloat())
+            // Rotate in actual screen coordinates, before the aspect-ratio scaling.
+            // The entire landscape shares this pivot and angle; there is no layer parallax.
+            canvas.rotate(rotation, bounds.width() * 0.5f, bounds.height() * WATERLINE / HEIGHT)
+            canvas.scale(bounds.width() / WIDTH, bounds.height() / HEIGHT)
             for (layer in layers) drawLayer(canvas, layer)
             paint.alpha = drawableAlpha
             paint.shader = water
-            canvas.drawRect(0f, 641f, 360f, 800f, paint)
+            canvas.drawRect(EDGE_LEFT, WATERLINE, EDGE_RIGHT, EDGE_BOTTOM, paint)
             paint.shader = null
             for (layer in foreground) drawLayer(canvas, layer)
         } finally {
@@ -203,6 +232,14 @@ internal class LandscapeWallpaperBackground(
     override fun getOpacity(): Int = if (drawableAlpha == 255) PixelFormat.OPAQUE else PixelFormat.TRANSLUCENT
 
     companion object {
+        private const val WIDTH = 360f
+        private const val HEIGHT = 800f
+        private const val WATERLINE = 641f
+        // Off-screen extensions are part of the prebuilt paths, so the rotated terrain has no empty edges.
+        private const val EDGE_LEFT = -1600f
+        private const val EDGE_RIGHT = 1960f
+        private const val EDGE_BOTTOM = 2400f
+
         private fun Path.tree(x: Float, y: Float, height: Float) {
             moveTo(x, y - height)
             lineTo(x - height * 0.24f, y - height * 0.45f)

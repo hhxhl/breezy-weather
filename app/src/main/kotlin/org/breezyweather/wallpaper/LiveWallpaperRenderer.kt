@@ -44,6 +44,8 @@ import org.breezyweather.ui.theme.weatherView.materialWeatherView.MaterialWeathe
 import org.breezyweather.ui.theme.weatherView.materialWeatherView.MaterialWeatherView.WeatherAnimationImplementor.Companion.FRAME_RATE_HIGH
 import org.breezyweather.ui.theme.weatherView.materialWeatherView.MaterialWeatherView.WeatherAnimationImplementor.Companion.FRAME_RATE_LOW
 import org.breezyweather.ui.theme.weatherView.materialWeatherView.WeatherImplementorFactory
+import org.breezyweather.ui.theme.weatherView.materialWeatherView.implementor.MeteorShowerImplementor
+import org.breezyweather.ui.theme.weatherView.materialWeatherView.implementor.SunImplementor
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.math.abs
@@ -432,9 +434,13 @@ internal class LiveWallpaperRenderer(
     private fun drawScene(canvas: Canvas, intervalMillis: Long, frameTimeNanos: Long) {
         // Hardware canvases are not cleared between frames
         canvas.drawColor(Color.BLACK)
-        background?.draw(canvas)
+        val landscape = background as? LandscapeWallpaperBackground
+        if (landscape == null) background?.draw(canvas)
 
-        val implementor = implementor ?: return
+        val implementor = implementor ?: run {
+            landscape?.draw(canvas)
+            return
+        }
         val previousRotation2D = rotators[0].rotation
         val previousRotation3D = rotators[1].rotation
         rotators[0].updateRotation(targetRotation2D.toDouble(), intervalMillis.toDouble())
@@ -451,9 +457,16 @@ internal class LiveWallpaperRenderer(
         val rotation2D = rotators[0].rotation.toFloat()
         val rotation3D = rotators[1].rotation.toFloat()
         implementor.updateData(canvasSize, intervalMillis, rotation2D, rotation3D)
+
+        // Celestial elements are behind the terrain; precipitation and other weather stay in front.
+        val celestial = implementor is SunImplementor || implementor is MeteorShowerImplementor
+        val groundRotation = if (scene?.animate == true) rotation2D else 0f
+        landscape?.drawSky(canvas)
+        if (!celestial) landscape?.drawGround(canvas, groundRotation)
         canvas.withSave {
             implementor.draw(canvasSize, this, 0f, rotation2D, rotation3D)
         }
+        if (celestial) landscape?.drawGround(canvas, groundRotation)
     }
 
     companion object {
