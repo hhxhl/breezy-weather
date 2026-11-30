@@ -38,14 +38,14 @@ import androidx.core.content.getSystemService
 import androidx.core.content.res.ResourcesCompat
 import androidx.core.graphics.withSave
 import org.breezyweather.BreezyWeather
+import org.breezyweather.ui.theme.weatherView.WeatherView
 import org.breezyweather.ui.theme.weatherView.WeatherView.WeatherKindRule
 import org.breezyweather.ui.theme.weatherView.materialWeatherView.DelayRotateController
 import org.breezyweather.ui.theme.weatherView.materialWeatherView.MaterialWeatherView.WeatherAnimationImplementor
 import org.breezyweather.ui.theme.weatherView.materialWeatherView.MaterialWeatherView.WeatherAnimationImplementor.Companion.FRAME_RATE_HIGH
 import org.breezyweather.ui.theme.weatherView.materialWeatherView.MaterialWeatherView.WeatherAnimationImplementor.Companion.FRAME_RATE_LOW
 import org.breezyweather.ui.theme.weatherView.materialWeatherView.WeatherImplementorFactory
-import org.breezyweather.ui.theme.weatherView.materialWeatherView.implementor.MeteorShowerImplementor
-import org.breezyweather.ui.theme.weatherView.materialWeatherView.implementor.SunImplementor
+import org.breezyweather.ui.theme.weatherView.materialWeatherView.implementor.RainImplementor
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.math.abs
@@ -458,15 +458,49 @@ internal class LiveWallpaperRenderer(
         val rotation3D = rotators[1].rotation.toFloat()
         implementor.updateData(canvasSize, intervalMillis, rotation2D, rotation3D)
 
-        // Celestial elements are behind the terrain; precipitation and other weather stay in front.
-        val celestial = implementor is SunImplementor || implementor is MeteorShowerImplementor
-        val groundRotation = if (scene?.animate == true) rotation2D else 0f
-        landscape?.drawSky(canvas)
-        if (!celestial) landscape?.drawGround(canvas, groundRotation)
-        canvas.withSave {
-            implementor.draw(canvasSize, this, 0f, rotation2D, rotation3D)
+        if (landscape == null) {
+            // Keep the original material wallpaper's rendering order.
+            canvas.withSave {
+                implementor.draw(canvasSize, this, 0f, rotation2D, rotation3D)
+            }
+            return
         }
-        if (celestial) landscape?.drawGround(canvas, groundRotation)
+
+        landscape.drawSky(canvas)
+        // Classify by weather kind: CloudImplementor also renders fog and haze.
+        when (scene?.weatherKind) {
+            WeatherView.WEATHER_KIND_CLEAR,
+            WeatherView.WEATHER_KIND_CLOUD,
+            WeatherView.WEATHER_KIND_CLOUDY,
+            WeatherView.WEATHER_KIND_THUNDER -> {
+                canvas.withSave {
+                    implementor.draw(canvasSize, this, 0f, rotation2D, rotation3D)
+                }
+                landscape.drawGround(canvas)
+            }
+
+            WeatherView.WEATHER_KIND_THUNDERSTORM -> {
+                // Lightning belongs behind the terrain, but rain belongs in front.
+                val rain = implementor as? RainImplementor
+                rain?.drawLightning(canvas, 0f)
+                landscape.drawGround(canvas)
+                canvas.withSave {
+                    if (rain != null) {
+                        rain.drawPrecipitation(canvasSize, this, 0f, rotation2D)
+                    } else {
+                        implementor.draw(canvasSize, this, 0f, rotation2D, rotation3D)
+                    }
+                }
+            }
+
+            else -> {
+                // Rain, snow, sleet, hail, wind, fog and haze cover the terrain.
+                landscape.drawGround(canvas)
+                canvas.withSave {
+                    implementor.draw(canvasSize, this, 0f, rotation2D, rotation3D)
+                }
+            }
+        }
     }
 
     companion object {

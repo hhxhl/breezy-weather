@@ -263,11 +263,21 @@ class RainImplementor(
         rotation2D: Float,
         rotation3D: Float,
     ) {
-        var rotation2Dc = rotation2D
+        // Preserve the original ordering for the weather view and material wallpaper.
+        drawPrecipitation(canvasSizes, canvas, scrollRate, rotation2D)
+        drawLightning(canvas, scrollRate)
+    }
+
+    /** Draw only rain or sleet, so a landscape can be placed between rain and lightning. */
+    fun drawPrecipitation(
+        @Size(2) canvasSizes: IntArray,
+        canvas: Canvas,
+        scrollRate: Float,
+        rotation2D: Float,
+    ) {
         if (scrollRate < 1) {
-            rotation2Dc += 8f
             canvas.rotate(
-                rotation2Dc,
+                rotation2D + 8f,
                 canvasSizes[0] * 0.5f,
                 canvasSizes[1] * 0.5f
             )
@@ -276,6 +286,12 @@ class RainImplementor(
                 mPaint.alpha = ((1 - scrollRate) * 255).toInt()
                 canvas.drawRoundRect(r.rectF, r.width / 2f, r.width / 2f, mPaint)
             }
+        }
+    }
+
+    /** Draw the existing lightning flash without the rain particles. */
+    fun drawLightning(canvas: Canvas, scrollRate: Float) {
+        if (scrollRate < 1) {
             mThunder?.let {
                 canvas.drawColor(
                     Color.argb(
