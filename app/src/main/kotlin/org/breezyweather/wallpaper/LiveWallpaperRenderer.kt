@@ -77,6 +77,7 @@ internal class LiveWallpaperRenderer(
      * @param maxFrameRate lowered when the device is getting hot
      */
     data class Scene(
+        val backgroundStyle: String,
         @WeatherKindRule val weatherKind: Int,
         val daytime: Boolean,
         val darkMode: Boolean,
@@ -85,8 +86,24 @@ internal class LiveWallpaperRenderer(
         val maxFrameRate: Int,
     ) {
         @get:DrawableRes
-        val backgroundId: Int
+        private val backgroundId: Int
             get() = WeatherImplementorFactory.getBackgroundId(weatherKind, daytime)
+
+        private val landscape: Boolean
+            get() = backgroundStyle == LiveWallpaperConfigManager.BACKGROUND_LANDSCAPE
+
+        fun hasSameBackground(other: Scene): Boolean =
+            backgroundStyle == other.backgroundStyle && if (landscape) {
+                weatherKind == other.weatherKind && daytime == other.daytime
+            } else {
+                backgroundId == other.backgroundId && darkMode == other.darkMode
+            }
+
+        fun createBackground(context: Context): Drawable? = if (landscape) {
+            LandscapeWallpaperBackground(weatherKind, daytime)
+        } else {
+            ResourcesCompat.getDrawable(context.resources, backgroundId, null)
+        }
     }
 
     private val thread = HandlerThread("LiveWallpaperRenderer", Process.THREAD_PRIORITY_FOREGROUND).apply { start() }
@@ -241,13 +258,11 @@ internal class LiveWallpaperRenderer(
         if (oldScene == newScene) return
         scene = newScene
 
-        if (oldScene == null ||
-            oldScene.backgroundId != newScene.backgroundId ||
-            oldScene.darkMode != newScene.darkMode
-        ) {
-            background = ResourcesCompat.getDrawable(context.resources, newScene.backgroundId, null)?.apply {
+        if (oldScene == null || !oldScene.hasSameBackground(newScene)) {
+            background = newScene.createBackground(context)?.apply {
                 setBounds(0, 0, canvasSize[0], canvasSize[1])
             }
+            needsRedraw = true
         }
         if (oldScene == null ||
             oldScene.weatherKind != newScene.weatherKind ||

@@ -64,6 +64,7 @@ import org.breezyweather.ui.theme.compose.themeRipple
 
 class LiveWallpaperConfigActivity : BreezyActivity() {
 
+    private lateinit var backgroundStyleValueNow: MutableState<String>
     private lateinit var weatherKindValueNow: MutableState<String>
     private lateinit var weatherKinds: Array<String>
     private lateinit var weatherKindValues: Array<String>
@@ -78,6 +79,7 @@ class LiveWallpaperConfigActivity : BreezyActivity() {
         super.onCreate(savedInstanceState)
 
         val liveWallpaperConfigManager = LiveWallpaperConfigManager(this)
+        backgroundStyleValueNow = mutableStateOf(liveWallpaperConfigManager.backgroundStyle)
         weatherKindValueNow = mutableStateOf(liveWallpaperConfigManager.weatherKind)
         weatherKinds = resources.getStringArray(R.array.live_wallpaper_weather_kinds)
         weatherKindValues = resources.getStringArray(R.array.live_wallpaper_weather_kind_values)
@@ -109,6 +111,20 @@ class LiveWallpaperConfigActivity : BreezyActivity() {
                 modifier = Modifier.fillMaxHeight(),
                 contentPadding = it
             ) {
+                item {
+                    Spinner(
+                        currentVal = backgroundStyleValueNow,
+                        names = arrayOf(
+                            stringResource(R.string.wallpaper_background_material),
+                            stringResource(R.string.wallpaper_background_landscape)
+                        ),
+                        values = arrayOf(
+                            LiveWallpaperConfigManager.BACKGROUND_MATERIAL,
+                            LiveWallpaperConfigManager.BACKGROUND_LANDSCAPE
+                        ),
+                        titleId = R.string.wallpaper_background_style
+                    )
+                }
                 item {
                     Spinner(
                         currentVal = weatherKindValueNow,
@@ -151,7 +167,8 @@ class LiveWallpaperConfigActivity : BreezyActivity() {
                                     this@LiveWallpaperConfigActivity,
                                     weatherKindValueNow.value,
                                     dayNightTypeValueNow.value,
-                                    animationsEnabledValue.value
+                                    animationsEnabledValue.value,
+                                    backgroundStyleValueNow.value
                                 )
                                 finish()
                             },

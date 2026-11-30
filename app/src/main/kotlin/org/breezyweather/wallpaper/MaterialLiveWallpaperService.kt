@@ -22,6 +22,7 @@ import android.content.ComponentCallbacks
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.SharedPreferences
 import android.content.res.Configuration
 import android.graphics.PixelFormat
 import android.os.Build
@@ -30,7 +31,6 @@ import android.service.wallpaper.WallpaperService
 import android.view.SurfaceHolder
 import androidx.annotation.RequiresApi
 import androidx.core.content.ContextCompat
-import androidx.core.content.res.ResourcesCompat
 import breezyweather.data.location.LocationRepository
 import breezyweather.data.weather.WeatherRepository
 import breezyweather.domain.location.model.Location
@@ -137,6 +137,15 @@ class MaterialLiveWallpaperService : WallpaperService() {
         }
         private val mainScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         private var boundaryJob: Job? = null
+        private val configPreferences by lazy {
+            this@MaterialLiveWallpaperService.getSharedPreferences(
+                LiveWallpaperConfigManager.SP_LIVE_WALLPAPER_CONFIG,
+                Context.MODE_PRIVATE
+            )
+        }
+        private val configListener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
+            updateScene()
+        }
 
         override fun onCreate(surfaceHolder: SurfaceHolder) {
             super.onCreate(surfaceHolder)
@@ -152,6 +161,7 @@ class MaterialLiveWallpaperService : WallpaperService() {
                 surfaceHolder
             )
             registerComponentCallbacks(componentCallbacks)
+            configPreferences.registerOnSharedPreferenceChangeListener(configListener)
             mainScope.launch { firstLocation.collect { updateScene() } }
         }
 
@@ -202,12 +212,12 @@ class MaterialLiveWallpaperService : WallpaperService() {
         override fun onComputeColors(): WallpaperColors? {
             val scene = scene ?: return null
             colors?.let { (colorsScene, cachedColors) ->
-                if (colorsScene.backgroundId == scene.backgroundId && colorsScene.darkMode == scene.darkMode) {
+                if (colorsScene.hasSameBackground(scene)) {
                     return cachedColors
                 }
             }
             // Use a new drawable, as computing colors changes its bounds and it would affect the renderer
-            return ResourcesCompat.getDrawable(resources, scene.backgroundId, null)
+            return scene.createBackground(this@MaterialLiveWallpaperService)
                 ?.let { WallpaperColors.fromDrawable(it) }
                 .also { colors = scene to it }
         }
@@ -215,6 +225,7 @@ class MaterialLiveWallpaperService : WallpaperService() {
         override fun onDestroy() {
             mainScope.cancel()
             unregisterComponentCallbacks(componentCallbacks)
+            configPreferences.unregisterOnSharedPreferenceChangeListener(configListener)
             if (visible) {
                 unregisterPowerListeners()
             }
@@ -266,6 +277,7 @@ class MaterialLiveWallpaperService : WallpaperService() {
             }
 
             val newScene = LiveWallpaperRenderer.Scene(
+                backgroundStyle = configManager.backgroundStyle,
                 weatherKind = weatherKind,
                 daytime = daytime,
                 darkMode = context.isDarkMode,
@@ -280,11 +292,7 @@ class MaterialLiveWallpaperService : WallpaperService() {
             scene = newScene
             renderer.setScene(newScene)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1 &&
-                (
-                    oldScene == null ||
-                        oldScene.backgroundId != newScene.backgroundId ||
-                        oldScene.darkMode != newScene.darkMode
-                    )
+                (oldScene == null || !oldScene.hasSameBackground(newScene))
             ) {
                 notifyColorsChanged()
             }

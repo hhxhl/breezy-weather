@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wallpaper_background_style">Background style</string>
+    <string name="wallpaper_background_material">Material</string>
+    <string name="wallpaper_background_landscape">Mountain lake</string>
+</resources>
