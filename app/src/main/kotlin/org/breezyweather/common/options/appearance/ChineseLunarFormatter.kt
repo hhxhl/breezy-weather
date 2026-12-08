@@ -27,6 +27,10 @@ internal object ChineseLunarFormatter {
     ): String {
         val civilDay = ChineseLunarDates.civilDay(date, zone)
         val lunar = ChineseLunarDates.lookup(civilDay) ?: return formatter.format(date)
+        // Use traditional Chinese month names regardless of ICU/CLDR version.
+        if (locale.language == "zh" && lunar.month in 11..12) {
+            return formatFields(lunar, locale)
+        }
         val calendar = formatter.calendar
         if (calendar is ChineseCalendar) {
             fun matches(millis: Long): Boolean {
@@ -52,8 +56,21 @@ internal object ChineseLunarFormatter {
         }
         // Defensive fallback: never display an incorrect month/day even if
         // this ICU version cannot format the authoritative fields.
+        return formatFields(lunar, locale)
+    }
+
+    internal fun formatFields(lunar: ChineseLunarDates.LunarDay, locale: Locale): String {
         val traditional = locale.script == "Hant" || locale.country in setOf("HK", "MO", "TW")
         val prefix = if (!lunar.leap) "" else if (traditional) "閏" else "闰"
-        return prefix + monthNames[lunar.month - 1] + dayNames[lunar.day - 1]
+        val month = if (locale.language == "zh") {
+            when (lunar.month) {
+                11 -> "冬月"
+                12 -> if (traditional) "臘月" else "腊月"
+                else -> monthNames[lunar.month - 1]
+            }
+        } else {
+            monthNames[lunar.month - 1]
+        }
+        return prefix + month + dayNames[lunar.day - 1]
     }
 }

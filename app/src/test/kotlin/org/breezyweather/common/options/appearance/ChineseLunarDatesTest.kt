@@ -3,6 +3,7 @@ package org.breezyweather.common.options.appearance
 import io.kotest.matchers.shouldBe
 import org.junit.jupiter.api.Test
 import java.util.Date
+import java.util.Locale
 import java.util.TimeZone
 
 class ChineseLunarDatesTest {
@@ -20,6 +21,22 @@ class ChineseLunarDatesTest {
         ChineseLunarDates.lookup(day(2100, 12, 31)) shouldBe ChineseLunarDates.LunarDay(12, 1, false)
         ChineseLunarDates.lookup(day(1900, 12, 31)) shouldBe null
         ChineseLunarDates.lookup(day(2101, 1, 1)) shouldBe null
+    }
+
+    @Test
+    fun traditionalChineseMonthNames() {
+        val simplified = Locale.SIMPLIFIED_CHINESE
+        val traditional = Locale.TRADITIONAL_CHINESE
+        val winter = requireNotNull(ChineseLunarDates.lookup(day(1901, 1, 1)))
+        val yearEnd = requireNotNull(ChineseLunarDates.lookup(day(2027, 2, 5)))
+        val leapWinter = requireNotNull(ChineseLunarDates.lookup(day(2033, 12, 22)))
+        ChineseLunarFormatter.formatFields(winter, simplified) shouldBe "冬月十一"
+        ChineseLunarFormatter.formatFields(yearEnd, simplified) shouldBe "腊月廿九"
+        ChineseLunarFormatter.formatFields(yearEnd, traditional) shouldBe "臘月廿九"
+        ChineseLunarFormatter.formatFields(leapWinter, simplified) shouldBe "闰冬月初一"
+        ChineseLunarFormatter.formatFields(leapWinter, traditional) shouldBe "閏冬月初一"
+        ChineseLunarFormatter.formatFields(ChineseLunarDates.LunarDay(2, 1, false), simplified) shouldBe "二月初一"
+        ChineseLunarFormatter.formatFields(yearEnd, Locale.ENGLISH) shouldBe "十二月廿九"
     }
 
     @Test
