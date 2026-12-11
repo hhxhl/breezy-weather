@@ -17,17 +17,19 @@
 package org.breezyweather.wallpaper
 
 import android.content.Context
+import org.breezyweather.common.options.DarkMode
 import org.breezyweather.domain.settings.ConfigStore
+import org.breezyweather.domain.settings.SettingsManager
 
 class LiveWallpaperConfigManager(context: Context) {
     val backgroundStyle: String
     val weatherKind: String
-    val dayNightType: String
     val animationsEnabled: Boolean
 
-    // Whether the wallpaper shows the weather or day/night of the first location
+    // The weather scene and the shared location-based appearance mode use the first location.
+    private val appearanceMode = SettingsManager.getInstance(context).darkMode
     val isUsingFirstLocation: Boolean
-        get() = weatherKind == "auto" || dayNightType == "auto"
+        get() = weatherKind == "auto" || appearanceMode == DarkMode.DAY_NIGHT
 
     init {
         val config = ConfigStore(context, SP_LIVE_WALLPAPER_CONFIG)
@@ -36,7 +38,6 @@ class LiveWallpaperConfigManager(context: Context) {
             else -> BACKGROUND_MATERIAL
         }
         weatherKind = config.getString(KEY_WEATHER_KIND, null) ?: "auto"
-        dayNightType = config.getString(KEY_DAY_NIGHT_TYPE, null) ?: "auto"
         animationsEnabled = config.getBoolean(KEY_ANIMATIONS_ENABLED, false)
     }
 
@@ -49,13 +50,11 @@ class LiveWallpaperConfigManager(context: Context) {
         internal const val SP_LIVE_WALLPAPER_CONFIG = "live_wallpaper_config"
         private const val KEY_BACKGROUND_STYLE = "background_style"
         private const val KEY_WEATHER_KIND = "weather_kind"
-        private const val KEY_DAY_NIGHT_TYPE = "day_night_type"
         private const val KEY_ANIMATIONS_ENABLED = "animations_enabled"
 
         fun update(
             context: Context,
             weatherKind: String?,
-            dayNightType: String?,
             animationsEnabled: Boolean,
             backgroundStyle: String = LiveWallpaperConfigManager(context).backgroundStyle,
         ) {
@@ -63,7 +62,6 @@ class LiveWallpaperConfigManager(context: Context) {
                 .edit()
                 .putString(KEY_BACKGROUND_STYLE, backgroundStyle)
                 .putString(KEY_WEATHER_KIND, weatherKind)
-                .putString(KEY_DAY_NIGHT_TYPE, dayNightType)
                 .putBoolean(KEY_ANIMATIONS_ENABLED, animationsEnabled)
                 .apply()
         }
