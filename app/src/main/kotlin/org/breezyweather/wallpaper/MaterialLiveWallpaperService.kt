@@ -47,10 +47,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 import org.breezyweather.background.weather.RefreshBoundaries
-import org.breezyweather.common.extensions.isDarkMode
 import org.breezyweather.common.extensions.powerManager
-import org.breezyweather.domain.location.model.isDaylight
+import org.breezyweather.common.options.DarkMode
 import org.breezyweather.domain.settings.SettingsManager
+import org.breezyweather.ui.theme.ThemeManager
 import org.breezyweather.ui.theme.weatherView.WeatherViewController
 import org.breezyweather.ui.theme.weatherView.materialWeatherView.MaterialWeatherView.WeatherAnimationImplementor.Companion.FRAME_RATE_LOW
 import javax.inject.Inject
@@ -146,6 +146,17 @@ class MaterialLiveWallpaperService : WallpaperService() {
         private val configListener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
             updateScene()
         }
+        // ConfigStore/SettingsManager use the application's default preferences.
+        // Follow the same four-option dark mode preference as the app appearance screen.
+        private val appearancePreferences by lazy {
+            this@MaterialLiveWallpaperService.getSharedPreferences(
+                "${this@MaterialLiveWallpaperService.packageName}_preferences",
+                Context.MODE_PRIVATE
+            )
+        }
+        private val appearanceListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == "dark_mode") updateScene()
+        }
 
         override fun onCreate(surfaceHolder: SurfaceHolder) {
             super.onCreate(surfaceHolder)
@@ -162,6 +173,7 @@ class MaterialLiveWallpaperService : WallpaperService() {
             )
             registerComponentCallbacks(componentCallbacks)
             configPreferences.registerOnSharedPreferenceChangeListener(configListener)
+            appearancePreferences.registerOnSharedPreferenceChangeListener(appearanceListener)
             mainScope.launch { firstLocation.collect { updateScene() } }
         }
 
@@ -226,6 +238,7 @@ class MaterialLiveWallpaperService : WallpaperService() {
             mainScope.cancel()
             unregisterComponentCallbacks(componentCallbacks)
             configPreferences.unregisterOnSharedPreferenceChangeListener(configListener)
+            appearancePreferences.unregisterOnSharedPreferenceChangeListener(appearanceListener)
             if (visible) {
                 unregisterPowerListeners()
             }
@@ -244,8 +257,8 @@ class MaterialLiveWallpaperService : WallpaperService() {
             }
             boundaryJob?.cancel()
             boundaryJob = if (
-                visible && configManager.dayNightType != "day" &&
-                configManager.dayNightType != "night" && location != null
+                visible && SettingsManager.getInstance(context).darkMode == DarkMode.DAY_NIGHT &&
+                location != null
             ) {
                 mainScope.launch {
                     val now = System.currentTimeMillis()
@@ -261,11 +274,8 @@ class MaterialLiveWallpaperService : WallpaperService() {
                     else -> WeatherCode.getInstance(configManager.weatherKind)
                 }
             )
-            val daytime = when (configManager.dayNightType) {
-                "day" -> true
-                "night" -> false
-                else -> location?.isDaylight ?: true
-            }
+            // Share the app's system/location/light/dark policy and fallback behavior.
+            val daytime = ThemeManager.isLightTheme(context, location)
             val (_, hot) = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 val thermalStatus = context.powerManager.currentThermalStatus
                 Pair(
@@ -280,7 +290,7 @@ class MaterialLiveWallpaperService : WallpaperService() {
                 backgroundStyle = configManager.backgroundStyle,
                 weatherKind = weatherKind,
                 daytime = daytime,
-                darkMode = context.isDarkMode,
+                darkMode = !daytime,
                 // Like other visual effects, stopped to save battery or to let the device cool down
                 animate = configManager.animationsEnabled && !context.powerManager.isPowerSaveMode && !hot,
                 gravitySensorEnabled = SettingsManager.getInstance(context).isGravitySensorEnabled,
