@@ -92,7 +92,9 @@ internal class LiveWallpaperRenderer(
             get() = WeatherImplementorFactory.getBackgroundId(weatherKind, daytime)
 
         private val landscape: Boolean
-            get() = backgroundStyle == LiveWallpaperConfigManager.BACKGROUND_LANDSCAPE
+            get() = backgroundStyle == LiveWallpaperConfigManager.BACKGROUND_LANDSCAPE ||
+                backgroundStyle == LiveWallpaperConfigManager.BACKGROUND_PASTORAL ||
+                backgroundStyle == LiveWallpaperConfigManager.BACKGROUND_STREET
 
         fun hasSameBackground(other: Scene): Boolean =
             backgroundStyle == other.backgroundStyle && if (landscape) {
@@ -102,7 +104,7 @@ internal class LiveWallpaperRenderer(
             }
 
         fun createBackground(context: Context): Drawable? = if (landscape) {
-            LandscapeWallpaperBackground(weatherKind, daytime)
+            LandscapeWallpaperBackground(weatherKind, daytime, backgroundStyle)
         } else {
             ResourcesCompat.getDrawable(context.resources, backgroundId, null)
         }

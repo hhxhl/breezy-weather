@@ -3,4 +3,6 @@
     <string name="wallpaper_background_style">Background style</string>
     <string name="wallpaper_background_material">Material</string>
     <string name="wallpaper_background_landscape">Mountain lake</string>
+    <string name="wallpaper_background_pastoral">Countryside</string>
+    <string name="wallpaper_background_street">Street scene</string>
 </resources>

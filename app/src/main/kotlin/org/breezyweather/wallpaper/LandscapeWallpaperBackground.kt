@@ -29,12 +29,13 @@ import androidx.core.graphics.ColorUtils
 import org.breezyweather.ui.theme.weatherView.WeatherView
 
 /**
- * Static mountain lake behind the existing weather animation. Geometry stays the same across weather
+ * Static scenery behind the existing weather animation. Geometry stays the same across weather
  * and daylight changes; only the palette changes. Paths and shader are prepared once per scene.
  */
 internal class LandscapeWallpaperBackground(
     @WeatherView.WeatherKindRule weatherKind: Int,
     daytime: Boolean,
+    backgroundStyle: String = LiveWallpaperConfigManager.BACKGROUND_LANDSCAPE,
 ) : Drawable() {
 
     private data class Palette(
@@ -50,6 +51,14 @@ internal class LandscapeWallpaperBackground(
     private data class Layer(val path: Path, val color: Int)
 
     private val palette = paletteFor(weatherKind, daytime)
+    private val scenicGround = when (backgroundStyle) {
+        LiveWallpaperConfigManager.BACKGROUND_PASTORAL, LiveWallpaperConfigManager.BACKGROUND_STREET ->
+            ScenicWallpaperGround(
+                backgroundStyle, weatherKind, daytime, palette.skyBottom,
+                palette.mountain, palette.forest, palette.grass
+            )
+        else -> null
+    }
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private var drawableAlpha = 255
     private val sky = LinearGradient(
@@ -184,6 +193,10 @@ internal class LandscapeWallpaperBackground(
         try {
             canvas.translate(bounds.left.toFloat(), bounds.top.toFloat())
             canvas.scale(bounds.width() / 360f, bounds.height() / 800f)
+            scenicGround?.let {
+                it.draw(canvas, paint, drawableAlpha)
+                return
+            }
             for (layer in layers) drawLayer(canvas, layer)
             paint.alpha = drawableAlpha
             paint.shader = water

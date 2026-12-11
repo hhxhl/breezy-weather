@@ -116,11 +116,15 @@ class LiveWallpaperConfigActivity : BreezyActivity() {
                         currentVal = backgroundStyleValueNow,
                         names = arrayOf(
                             stringResource(R.string.wallpaper_background_material),
-                            stringResource(R.string.wallpaper_background_landscape)
+                            stringResource(R.string.wallpaper_background_landscape),
+                            stringResource(R.string.wallpaper_background_pastoral),
+                            stringResource(R.string.wallpaper_background_street)
                         ),
                         values = arrayOf(
                             LiveWallpaperConfigManager.BACKGROUND_MATERIAL,
-                            LiveWallpaperConfigManager.BACKGROUND_LANDSCAPE
+                            LiveWallpaperConfigManager.BACKGROUND_LANDSCAPE,
+                            LiveWallpaperConfigManager.BACKGROUND_PASTORAL,
+                            LiveWallpaperConfigManager.BACKGROUND_STREET
                         ),
                         titleId = R.string.wallpaper_background_style
                     )

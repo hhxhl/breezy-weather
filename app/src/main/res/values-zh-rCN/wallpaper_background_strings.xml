@@ -3,4 +3,6 @@
     <string name="wallpaper_background_style">背景风格</string>
     <string name="wallpaper_background_material">默认</string>
     <string name="wallpaper_background_landscape">山水</string>
+    <string name="wallpaper_background_pastoral">田园</string>
+    <string name="wallpaper_background_street">街景</string>
 </resources>

@@ -31,10 +31,9 @@ class LiveWallpaperConfigManager(context: Context) {
 
     init {
         val config = ConfigStore(context, SP_LIVE_WALLPAPER_CONFIG)
-        backgroundStyle = if (config.getString(KEY_BACKGROUND_STYLE, null) == BACKGROUND_LANDSCAPE) {
-            BACKGROUND_LANDSCAPE
-        } else {
-            BACKGROUND_MATERIAL
+        backgroundStyle = when (val style = config.getString(KEY_BACKGROUND_STYLE, null)) {
+            BACKGROUND_LANDSCAPE, BACKGROUND_PASTORAL, BACKGROUND_STREET -> style
+            else -> BACKGROUND_MATERIAL
         }
         weatherKind = config.getString(KEY_WEATHER_KIND, null) ?: "auto"
         dayNightType = config.getString(KEY_DAY_NIGHT_TYPE, null) ?: "auto"
@@ -44,6 +43,8 @@ class LiveWallpaperConfigManager(context: Context) {
     companion object {
         const val BACKGROUND_MATERIAL = "material"
         const val BACKGROUND_LANDSCAPE = "landscape"
+        const val BACKGROUND_PASTORAL = "pastoral"
+        const val BACKGROUND_STREET = "street"
 
         internal const val SP_LIVE_WALLPAPER_CONFIG = "live_wallpaper_config"
         private const val KEY_BACKGROUND_STYLE = "background_style"
