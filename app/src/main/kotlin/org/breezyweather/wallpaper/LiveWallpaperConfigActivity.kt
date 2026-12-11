@@ -56,6 +56,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.toSize
 import org.breezyweather.R
 import org.breezyweather.common.activities.BreezyActivity
+import org.breezyweather.common.options.DarkMode
+import org.breezyweather.domain.settings.SettingsManager
 import org.breezyweather.ui.common.widgets.Material3Scaffold
 import org.breezyweather.ui.common.widgets.insets.FitStatusBarTopAppBar
 import org.breezyweather.ui.settings.preference.composables.SwitchPreferenceView
@@ -69,9 +71,9 @@ class LiveWallpaperConfigActivity : BreezyActivity() {
     private lateinit var weatherKinds: Array<String>
     private lateinit var weatherKindValues: Array<String>
 
-    private lateinit var dayNightTypeValueNow: MutableState<String>
-    private lateinit var dayNightTypeKinds: Array<String>
-    private lateinit var dayNightTypeValues: Array<String>
+    private lateinit var darkModeValueNow: MutableState<String>
+    private lateinit var darkModeKinds: Array<String>
+    private lateinit var darkModeValues: Array<String>
 
     private lateinit var animationsEnabledValue: MutableState<Boolean>
 
@@ -84,9 +86,9 @@ class LiveWallpaperConfigActivity : BreezyActivity() {
         weatherKinds = resources.getStringArray(R.array.live_wallpaper_weather_kinds)
         weatherKindValues = resources.getStringArray(R.array.live_wallpaper_weather_kind_values)
 
-        dayNightTypeValueNow = mutableStateOf(liveWallpaperConfigManager.dayNightType)
-        dayNightTypeKinds = resources.getStringArray(R.array.live_wallpaper_day_night_types)
-        dayNightTypeValues = resources.getStringArray(R.array.live_wallpaper_day_night_type_values)
+        darkModeValueNow = mutableStateOf(SettingsManager.getInstance(this).darkMode.id)
+        darkModeKinds = resources.getStringArray(R.array.dark_modes)
+        darkModeValues = resources.getStringArray(R.array.dark_mode_values)
 
         animationsEnabledValue = mutableStateOf(liveWallpaperConfigManager.animationsEnabled)
 
@@ -139,10 +141,10 @@ class LiveWallpaperConfigActivity : BreezyActivity() {
                 }
                 item {
                     Spinner(
-                        currentVal = dayNightTypeValueNow,
-                        names = dayNightTypeKinds,
-                        values = dayNightTypeValues,
-                        titleId = R.string.widget_live_wallpaper_day_night_type
+                        currentVal = darkModeValueNow,
+                        names = darkModeKinds,
+                        values = darkModeValues,
+                        titleId = R.string.settings_appearance_dark_mode_title
                     )
                 }
                 item {
@@ -170,10 +172,14 @@ class LiveWallpaperConfigActivity : BreezyActivity() {
                                 LiveWallpaperConfigManager.update(
                                     this@LiveWallpaperConfigActivity,
                                     weatherKindValueNow.value,
-                                    dayNightTypeValueNow.value,
                                     animationsEnabledValue.value,
                                     backgroundStyleValueNow.value
                                 )
+                                val settings = SettingsManager.getInstance(this@LiveWallpaperConfigActivity)
+                                val selectedMode = DarkMode.getInstance(darkModeValueNow.value)
+                                if (settings.darkMode != selectedMode) {
+                                    settings.darkMode = selectedMode
+                                }
                                 finish()
                             },
                             colors = ButtonDefaults.buttonColors(
